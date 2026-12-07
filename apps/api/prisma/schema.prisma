@@ -45,6 +45,7 @@ enum LessonType {
   SLIDES
   DOCUMENT
   TEXT
+  SCORM
 }
 
 enum QuestionType {
@@ -244,6 +245,7 @@ model Course {
 
   createdBy    User                @relation(fields: [createdById], references: [id])
   modules      CourseModule[]
+  scormPackages ScormPackage[]
   storeAccess  CourseStoreAccess[]
   enrollments  Enrollment[]
   quiz         Quiz?
@@ -297,6 +299,23 @@ model CourseModule {
   @@map("course_modules")
 }
 
+// ─── SCORM packages ──────────────────────────────────────────────────────────
+
+model ScormPackage {
+  id            String   @id @default(uuid())
+  courseId      String   @map("course_id")
+  storageKey    String   @map("storage_key")
+  manifestTitle String   @map("manifest_title")
+  version       String   @default("1.2")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  course  Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  lessons Lesson[]
+
+  @@index([courseId])
+  @@map("scorm_packages")
+}
+
 // ─── Lesson ───────────────────────────────────────────────────────────────────
 
 model Lesson {
@@ -310,11 +329,15 @@ model Lesson {
   durationMinutes Int?       @map("duration_minutes")
   youtubeVideoId  String?    @map("youtube_video_id")
   youtubeEmbedUrl String?    @map("youtube_embed_url")
-  textContent     String?    @db.Text @map("text_content")
+  textContent     String?    @map("text_content") @db.Text
+  scormPackageId  String?    @map("scorm_package_id")
+  scormIdentifier String?    @map("scorm_identifier")
+  scormLaunchUrl  String?    @map("scorm_launch_url")
   createdAt       DateTime   @default(now()) @map("created_at")
   updatedAt       DateTime   @updatedAt @map("updated_at")
 
   module         CourseModule     @relation(fields: [moduleId], references: [id])
+  scormPackage   ScormPackage?    @relation(fields: [scormPackageId], references: [id], onDelete: SetNull)
   materials      LessonMaterial[]
   lessonProgress LessonProgress[]
 
@@ -404,7 +427,7 @@ model Enrollment {
   userId             String           @map("user_id")
   courseId           String           @map("course_id")
   status             EnrollmentStatus @default(NOT_STARTED)
-  progressPercentage Decimal          @default(0) @db.Decimal(5, 2) @map("progress_percentage")
+  progressPercentage Decimal          @default(0) @map("progress_percentage") @db.Decimal(5, 2)
   startedAt          DateTime?        @map("started_at")
   completedAt        DateTime?        @map("completed_at")
   expiresAt          DateTime?        @map("expires_at")
@@ -435,6 +458,13 @@ model LessonProgress {
   completedAt         DateTime? @map("completed_at")
   watchedSeconds      Int?      @map("watched_seconds")
   lastPositionSeconds Int?      @map("last_position_seconds")
+  scormLessonStatus     String?   @map("scorm_lesson_status")
+  scormScoreRaw         Decimal?  @map("scorm_score_raw") @db.Decimal(8, 3)
+  scormScoreMin         Decimal?  @map("scorm_score_min") @db.Decimal(8, 3)
+  scormScoreMax         Decimal?  @map("scorm_score_max") @db.Decimal(8, 3)
+  scormTotalTimeSeconds Int?      @map("scorm_total_time_seconds")
+  scormLessonLocation   String?   @map("scorm_lesson_location") @db.VarChar(255)
+  scormSuspendData      String?   @map("scorm_suspend_data") @db.VarChar(4096)
   createdAt           DateTime  @default(now()) @map("created_at")
   updatedAt           DateTime  @updatedAt @map("updated_at")
 

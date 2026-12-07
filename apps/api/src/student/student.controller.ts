@@ -10,7 +10,9 @@ import {
   Patch,
   Post,
   Query,
+  Res,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { StudentService } from './student.service';
 import { StudentQuizService } from '../quizzes/student-quiz.service';
@@ -18,10 +20,12 @@ import { CertificatesService } from '../certificates/certificates.service';
 import { TrailsService } from '../trails/trails.service';
 import { AnnouncementsService } from '../announcements/announcements.service';
 import { NotificationsService } from '../notifications/notifications.service';
-import { StudentCoursesQueryDto, UpdateLessonProgressDto } from './dto/student.dto';
+import { ScormRuntimeService } from './scorm-runtime.service';
+import { ScormCommitDto, StudentCoursesQueryDto, UpdateLessonProgressDto } from './dto/student.dto';
 import { SaveAnswerDto } from '../quizzes/dto/attempt.dto';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { Public } from '../common/decorators/public.decorator';
 import { UserRole } from '@compliance/shared';
 import type { JwtPayload } from '@compliance/shared';
 
@@ -144,6 +148,29 @@ export class StudentController {
     return this.studentService.completeLesson(enrollmentId, lessonId, user.sub);
   }
 
+  @Post('enrollments/:enrollmentId/lessons/:lessonId/scorm/launch')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Create a short-lived SCORM 1.2 player URL' })
+  launchScorm(
+    @Param('enrollmentId', ParseUUIDPipe) enrollmentId: string,
+    @Param('lessonId', ParseUUIDPipe) lessonId: string,
+    @CurrentUser() user: JwtPayload,
+  ): ReturnType<StudentService['createScormLaunch']> {
+    return this.studentService.createScormLaunch(enrollmentId, lessonId, user.sub);
+  }
+
+  @Post('enrollments/:enrollmentId/lessons/:lessonId/scorm/commit')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Persist SCORM 1.2 status, score, duration, and resume data' })
+  commitScorm(
+    @Param('enrollmentId', ParseUUIDPipe) enrollmentId: string,
+    @Param('lessonId', ParseUUIDPipe) lessonId: string,
+    @CurrentUser() user: JwtPayload,
+    @Body() dto: ScormCommitDto,
+  ): ReturnType<StudentService['commitScormProgress']> {
+    return this.studentService.commitScormProgress(enrollmentId, lessonId, user.sub, dto);
+  }
+
   // ─── Favorites ────────────────────────────────────────────────────────────
 
   @Post('courses/:courseId/favorite')
@@ -246,14 +273,18 @@ export class StudentController {
 
   @Get('notifications')
   @ApiOperation({ summary: 'List notifications (last 50)' })
-  getNotifications(@CurrentUser() user: JwtPayload): ReturnType<NotificationsService['findByUser']> {
+  getNotifications(
+    @CurrentUser() user: JwtPayload,
+  ): ReturnType<NotificationsService['findByUser']> {
     return this.notificationsService.findByUser(user.sub);
   }
 
   @Post('notifications/read-all')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Mark all notifications as read' })
-  markAllNotificationsRead(@CurrentUser() user: JwtPayload): ReturnType<NotificationsService['markAllRead']> {
+  markAllNotificationsRead(
+    @CurrentUser() user: JwtPayload,
+  ): ReturnType<NotificationsService['markAllRead']> {
     return this.notificationsService.markAllRead(user.sub);
   }
 
@@ -271,9 +302,7 @@ export class StudentController {
 
   @Get('certificates')
   @ApiOperation({ summary: "List student's certificates" })
-  getCertificates(
-    @CurrentUser() user: JwtPayload,
-  ): ReturnType<CertificatesService['listByUser']> {
+  getCertificates(@CurrentUser() user: JwtPayload): ReturnType<CertificatesService['listByUser']> {
     return this.certificatesService.listByUser(user.sub);
   }
 
@@ -284,5 +313,29 @@ export class StudentController {
     @CurrentUser() user: JwtPayload,
   ): ReturnType<CertificatesService['getByIdForUser']> {
     return this.certificatesService.getByIdForUser(id, user.sub);
+  }
+}
+
+@ApiTags('scorm')
+@Controller('scorm')
+export class ScormRuntimeController {
+  constructor(private readonly scormRuntime: ScormRuntimeService) {}
+
+  @Get('runtime/:token')
+  @Public()
+  @ApiOperation({ summary: 'Render the isolated SCORM 1.2 player for a signed launch token' })
+  renderRuntime(@Param('token') token: string, @Res() response: Response): void {
+    const document = this.scormRuntime.renderRuntime(token);
+    response.setHeader('Content-Type', 'text/html; charset=utf-8');
+    response.setHeader('Cache-Control', 'no-store');
+    response.setHeader('Referrer-Policy', 'no-referrer');
+    response.setHeader('X-Content-Type-Options', 'nosniff');
+    response.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    response.setHeader(
+      'Content-Security-Policy',
+      `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors ${document.parentOrigin}`,
+    );
+    response.removeHeader('X-Frame-Options');
+    response.status(HttpStatus.OK).send(document.html);
   }
 }

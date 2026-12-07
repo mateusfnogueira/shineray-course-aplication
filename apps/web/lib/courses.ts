@@ -27,6 +27,20 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+async function apiUpload<T>(path: string, body: FormData): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { Authorization: `Bearer ${getToken()}` },
+    body,
+  });
+  if (!res.ok) {
+    const response = await res.json().catch(() => ({ message: 'Erro desconhecido' }));
+    throw new Error((response as { message?: string }).message ?? 'Erro na requisição');
+  }
+  return res.json() as Promise<T>;
+}
+
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 export interface CourseDto {
@@ -156,6 +170,19 @@ export function createCourse(data: CreateCourseInput): Promise<CourseDto> {
   return apiFetch('/courses', { method: 'POST', body: JSON.stringify(data) });
 }
 
+export function importScormCourse(data: FormData): Promise<{ id: string }> {
+  return apiUpload('/courses/scorm/import', data);
+}
+
+export function importScormIntoCourse(
+  courseId: string,
+  file: File,
+): Promise<{ courseId: string; moduleTitle: string; lessonCount: number }> {
+  const data = new FormData();
+  data.append('file', file);
+  return apiUpload(`/courses/${courseId}/scorm/import`, data);
+}
+
 export function updateCourse(id: string, data: Partial<CreateCourseInput>): Promise<CourseDto> {
   return apiFetch(`/courses/${id}`, { method: 'PATCH', body: JSON.stringify(data) });
 }
@@ -181,8 +208,15 @@ export function createModule(courseId: string, data: CreateModuleInput): Promise
   return apiFetch(`/courses/${courseId}/modules`, { method: 'POST', body: JSON.stringify(data) });
 }
 
-export function updateModule(courseId: string, moduleId: string, data: { title?: string; description?: string | null }): Promise<ModuleDto> {
-  return apiFetch(`/courses/${courseId}/modules/${moduleId}`, { method: 'PATCH', body: JSON.stringify(data) });
+export function updateModule(
+  courseId: string,
+  moduleId: string,
+  data: { title?: string; description?: string | null },
+): Promise<ModuleDto> {
+  return apiFetch(`/courses/${courseId}/modules/${moduleId}`, {
+    method: 'PATCH',
+    body: JSON.stringify(data),
+  });
 }
 
 export function deleteModule(courseId: string, moduleId: string): Promise<void> {
@@ -190,24 +224,48 @@ export function deleteModule(courseId: string, moduleId: string): Promise<void> 
 }
 
 export function reorderModules(courseId: string, orderedIds: string[]): Promise<void> {
-  return apiFetch(`/courses/${courseId}/modules/reorder`, { method: 'PATCH', body: JSON.stringify({ orderedIds }) });
+  return apiFetch(`/courses/${courseId}/modules/reorder`, {
+    method: 'PATCH',
+    body: JSON.stringify({ orderedIds }),
+  });
 }
 
 // Lessons
-export function createLesson(courseId: string, moduleId: string, data: CreateLessonInput): Promise<LessonDto> {
-  return apiFetch(`/courses/${courseId}/modules/${moduleId}/lessons`, { method: 'POST', body: JSON.stringify(data) });
+export function createLesson(
+  courseId: string,
+  moduleId: string,
+  data: CreateLessonInput,
+): Promise<LessonDto> {
+  return apiFetch(`/courses/${courseId}/modules/${moduleId}/lessons`, {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
 }
 
-export function updateLesson(courseId: string, lessonId: string, data: Partial<CreateLessonInput>): Promise<LessonDto> {
-  return apiFetch(`/courses/${courseId}/lessons/${lessonId}`, { method: 'PATCH', body: JSON.stringify(data) });
+export function updateLesson(
+  courseId: string,
+  lessonId: string,
+  data: Partial<CreateLessonInput>,
+): Promise<LessonDto> {
+  return apiFetch(`/courses/${courseId}/lessons/${lessonId}`, {
+    method: 'PATCH',
+    body: JSON.stringify(data),
+  });
 }
 
 export function deleteLesson(courseId: string, lessonId: string): Promise<void> {
   return apiFetch(`/courses/${courseId}/lessons/${lessonId}`, { method: 'DELETE' });
 }
 
-export function reorderLessons(courseId: string, moduleId: string, orderedIds: string[]): Promise<void> {
-  return apiFetch(`/courses/${courseId}/lessons/reorder`, { method: 'PATCH', body: JSON.stringify({ moduleId, orderedIds }) });
+export function reorderLessons(
+  courseId: string,
+  moduleId: string,
+  orderedIds: string[],
+): Promise<void> {
+  return apiFetch(`/courses/${courseId}/lessons/reorder`, {
+    method: 'PATCH',
+    body: JSON.stringify({ moduleId, orderedIds }),
+  });
 }
 
 // Store access
@@ -215,8 +273,14 @@ export function getStoreAccess(courseId: string): Promise<CourseStoreAccessDto[]
   return apiFetch(`/courses/${courseId}/store-access`);
 }
 
-export function setStoreAccess(courseId: string, accesses: StoreAccessItem[]): Promise<CourseStoreAccessDto[]> {
-  return apiFetch(`/courses/${courseId}/store-access`, { method: 'PUT', body: JSON.stringify({ accesses }) });
+export function setStoreAccess(
+  courseId: string,
+  accesses: StoreAccessItem[],
+): Promise<CourseStoreAccessDto[]> {
+  return apiFetch(`/courses/${courseId}/store-access`, {
+    method: 'PUT',
+    body: JSON.stringify({ accesses }),
+  });
 }
 
 export function removeStoreAccess(courseId: string, storeId: string): Promise<void> {

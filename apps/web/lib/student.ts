@@ -57,6 +57,12 @@ export interface LessonProgressDto {
   completedAt: string | null;
   watchedSeconds: number | null;
   lastPositionSeconds: number | null;
+  scormLessonStatus: string | null;
+  scormScoreRaw: number | null;
+  scormScoreMin: number | null;
+  scormScoreMax: number | null;
+  scormTotalTimeSeconds: number | null;
+  scormLessonLocation: string | null;
 }
 
 export interface LessonWithProgressDto {
@@ -97,6 +103,21 @@ export interface CompleteLessonDto {
   progressPercentage: number;
   enrollmentCompleted: boolean;
   enrollmentStatus: EnrollmentStatus;
+}
+
+export interface ScormCommitInput {
+  lessonStatus: 'passed' | 'completed' | 'failed' | 'incomplete' | 'browsed' | 'not attempted';
+  scoreRaw: number | null;
+  scoreMin: number | null;
+  scoreMax: number | null;
+  totalTimeSeconds: number;
+  lessonLocation: string;
+  suspendData: string;
+}
+
+export interface ScormLaunchDto {
+  url: string;
+  contentOrigin: string;
 }
 
 export interface StudentDashboardDto {
@@ -175,6 +196,23 @@ export function updateLessonProgress(
 
 export function completeLesson(enrollmentId: string, lessonId: string): Promise<CompleteLessonDto> {
   return apiFetch(`/enrollments/${enrollmentId}/lessons/${lessonId}/complete`, { method: 'POST' });
+}
+
+export function createScormLaunch(enrollmentId: string, lessonId: string): Promise<ScormLaunchDto> {
+  return apiFetch(`/enrollments/${enrollmentId}/lessons/${lessonId}/scorm/launch`, {
+    method: 'POST',
+  });
+}
+
+export function commitScormProgress(
+  enrollmentId: string,
+  lessonId: string,
+  data: ScormCommitInput,
+): Promise<CompleteLessonDto> {
+  return apiFetch(`/enrollments/${enrollmentId}/lessons/${lessonId}/scorm/commit`, {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
 }
 
 export function addFavorite(courseId: string): Promise<void> {

@@ -58,6 +58,14 @@ pnpm dev
 | MinIO Console | http://localhost:9001 | minioadmin / minioadmin |
 | Redis | localhost:6379 | — |
 
+## Importação de cursos SCORM 1.2
+
+Administradores podem importar um ZIP SCORM 1.2 como curso novo ou adicionar o pacote a um curso em rascunho. Cada SCO do `imsmanifest.xml` vira uma aula; o player salva status, nota, tempo total, localização e dados de retomada enviados pelo conteúdo.
+
+Para desenvolvimento local, o arquivo ignorado `apps/api/.env.local` configura o armazenamento em `D:\bucket` e o host de conteúdo em `http://127.0.0.1:3001`. A API cria a pasta caso ela ainda não exista. Os pacotes são limitados a 100 MB compactados, 250 MB descompactados e 3.000 arquivos.
+
+O host SCORM deve ser uma origem diferente da aplicação web. Em produção, configure `SCORM_CONTENT_BASE_URL` com um hostname dedicado e roteie as rotas do player e `/uploads` para a API; não use o mesmo hostname da interface web, pois os arquivos dos pacotes são conteúdo executável não confiável.
+
 ## Scripts disponíveis
 
 ```bash

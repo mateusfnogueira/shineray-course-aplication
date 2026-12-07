@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { mkdirSync, writeFileSync, unlinkSync } from 'fs';
-import { join, dirname } from 'path';
+import { join, dirname, isAbsolute, resolve } from 'path';
 import type { StorageAdapterInterface } from '../interfaces/storage-adapter.interface';
 
 /**
@@ -15,7 +15,10 @@ export class LocalStorageAdapter implements StorageAdapterInterface {
   private readonly baseUrl: string;
 
   constructor(private readonly config: ConfigService) {
-    this.uploadDir = this.config.get<string>('STORAGE_LOCAL_DIR', 'uploads');
+    const configuredDir = this.config.get<string>('STORAGE_LOCAL_DIR', 'uploads');
+    this.uploadDir = isAbsolute(configuredDir)
+      ? configuredDir
+      : resolve(process.cwd(), configuredDir);
     this.baseUrl = this.config.get<string>('NEXT_PUBLIC_API_URL', 'http://localhost:3001');
     mkdirSync(this.uploadDir, { recursive: true });
   }

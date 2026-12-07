@@ -11,9 +11,15 @@ import {
   Post,
   Put,
   Query,
+  UploadedFile,
+  UseInterceptors,
+  MaxFileSizeValidator,
+  ParseFilePipe,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CoursesService } from './courses.service';
+import { ScormImportService } from './scorm-import.service';
 import { CreateCourseDto } from './dto/create-course.dto';
 import { UpdateCourseDto } from './dto/update-course.dto';
 import { ListCoursesQueryDto } from './dto/list-courses-query.dto';
@@ -29,7 +35,10 @@ import type { JwtPayload } from '@compliance/shared';
 @ApiBearerAuth('access-token')
 @Controller('courses')
 export class CoursesController {
-  constructor(private readonly coursesService: CoursesService) {}
+  constructor(
+    private readonly coursesService: CoursesService,
+    private readonly scormImportService: ScormImportService,
+  ) {}
 
   // ─── Courses ─────────────────────────────────────────────────────────────────
 
@@ -51,6 +60,44 @@ export class CoursesController {
     @CurrentUser() requester: JwtPayload,
   ): ReturnType<CoursesService['create']> {
     return this.coursesService.create(dto, requester);
+  }
+
+  @Post('scorm/import')
+  @HttpCode(HttpStatus.CREATED)
+  @Roles(UserRole.MASTER_ADMIN)
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({ summary: 'Create a draft course from a SCORM 1.2 package' })
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 100 * 1024 * 1024 } }))
+  importScormCourse(
+    @Body() dto: CreateCourseDto,
+    @UploadedFile(
+      new ParseFilePipe({
+        validators: [new MaxFileSizeValidator({ maxSize: 100 * 1024 * 1024 })],
+      }),
+    )
+    file: Express.Multer.File,
+    @CurrentUser() requester: JwtPayload,
+  ): ReturnType<ScormImportService['importAsCourse']> {
+    return this.scormImportService.importAsCourse(dto, file, requester);
+  }
+
+  @Post(':id/scorm/import')
+  @HttpCode(HttpStatus.CREATED)
+  @Roles(UserRole.MASTER_ADMIN)
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({ summary: 'Import a SCORM 1.2 package into a draft course' })
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 100 * 1024 * 1024 } }))
+  importScormIntoCourse(
+    @Param('id', ParseUUIDPipe) id: string,
+    @UploadedFile(
+      new ParseFilePipe({
+        validators: [new MaxFileSizeValidator({ maxSize: 100 * 1024 * 1024 })],
+      }),
+    )
+    file: Express.Multer.File,
+    @CurrentUser() requester: JwtPayload,
+  ): ReturnType<ScormImportService['importIntoCourse']> {
+    return this.scormImportService.importIntoCourse(id, file, requester);
   }
 
   @Get(':id')

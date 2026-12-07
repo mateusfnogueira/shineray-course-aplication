@@ -1,8 +1,4 @@
-import {
-  Injectable,
-  Logger,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type {
   Enrollment,
@@ -13,10 +9,16 @@ import type {
   CourseStoreAccess,
   Favorite,
 } from '@prisma/client';
-import { EnrollmentStatus, CourseAssignmentType, CourseStatus } from '@compliance/shared';
+import {
+  EnrollmentStatus,
+  CourseAssignmentType,
+  CourseStatus,
+  LessonType,
+} from '@compliance/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { CertificatesService } from '../certificates/certificates.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { ScormRuntimeService } from './scorm-runtime.service';
 import type {
   StudentCourseDto,
   EnrollmentDetailDto,
@@ -27,6 +29,8 @@ import type {
   StudentDashboardDto,
   StudentCoursesQueryDto,
   UpdateLessonProgressDto,
+  ScormCommitDto,
+  ScormLaunchResponseDto,
 } from './dto/student.dto';
 
 // ─── Internal types ────────────────────────────────────────────────────────────
@@ -55,6 +59,7 @@ export class StudentService {
     private readonly prisma: PrismaService,
     private readonly certificatesService: CertificatesService,
     private readonly notificationsService: NotificationsService,
+    private readonly scormRuntime: ScormRuntimeService,
   ) {}
 
   // ─── Dashboard ────────────────────────────────────────────────────────────
@@ -124,12 +129,12 @@ export class StudentService {
     return {
       userName: user.name,
       stats,
-      requiredPending: required.slice(0, 5).map((e) =>
-        this.toStudentCourseDto(e.course as CourseWithRelations, e),
-      ),
-      inProgress: inProgressEnrollments.slice(0, 5).map((e) =>
-        this.toStudentCourseDto(e.course as CourseWithRelations, e),
-      ),
+      requiredPending: required
+        .slice(0, 5)
+        .map((e) => this.toStudentCourseDto(e.course as CourseWithRelations, e)),
+      inProgress: inProgressEnrollments
+        .slice(0, 5)
+        .map((e) => this.toStudentCourseDto(e.course as CourseWithRelations, e)),
       lastAccessedCourseId: lastAccessed?.courseId ?? null,
       lastAccessedEnrollmentId: lastAccessed?.id ?? null,
     };
@@ -141,7 +146,10 @@ export class StudentService {
     userId: string,
     storeId: string,
     query: StudentCoursesQueryDto,
-  ): Promise<{ data: StudentCourseDto[]; meta: { total: number; page: number; limit: number; totalPages: number } }> {
+  ): Promise<{
+    data: StudentCourseDto[];
+    meta: { total: number; page: number; limit: number; totalPages: number };
+  }> {
     const { page = 1, limit = 20, search } = query;
     const skip = (page - 1) * limit;
     const where = this.buildCourseWhere(storeId, search);
@@ -211,7 +219,11 @@ export class StudentService {
       .map((e) => this.toStudentCourseDto(e.course as CourseWithRelations, e));
   }
 
-  async getCourseDetail(courseId: string, userId: string, storeId: string): Promise<StudentCourseDto> {
+  async getCourseDetail(
+    courseId: string,
+    userId: string,
+    storeId: string,
+  ): Promise<StudentCourseDto> {
     const course = await this.prisma.course.findFirst({
       where: { id: courseId, ...this.buildCourseWhere(storeId) },
       include: this.courseIncludes(userId, storeId),
@@ -224,7 +236,11 @@ export class StudentService {
 
   // ─── Enrollment ──────────────────────────────────────────────────────────
 
-  async startCourse(courseId: string, userId: string, storeId: string): Promise<EnrollmentDetailDto> {
+  async startCourse(
+    courseId: string,
+    userId: string,
+    storeId: string,
+  ): Promise<EnrollmentDetailDto> {
     const courseExists = await this.prisma.courseStoreAccess.findFirst({
       where: {
         courseId,
@@ -281,7 +297,11 @@ export class StudentService {
     if (enrollment.status === EnrollmentStatus.NOT_STARTED) {
       await this.prisma.enrollment.update({
         where: { id: enrollmentId },
-        data: { status: EnrollmentStatus.IN_PROGRESS, startedAt: new Date(), lastAccessedAt: new Date() },
+        data: {
+          status: EnrollmentStatus.IN_PROGRESS,
+          startedAt: new Date(),
+          lastAccessedAt: new Date(),
+        },
       });
     } else {
       await this.prisma.enrollment.update({
@@ -319,7 +339,9 @@ export class StudentService {
       },
       update: {
         ...(dto.watchedSeconds !== undefined && { watchedSeconds: dto.watchedSeconds }),
-        ...(dto.lastPositionSeconds !== undefined && { lastPositionSeconds: dto.lastPositionSeconds }),
+        ...(dto.lastPositionSeconds !== undefined && {
+          lastPositionSeconds: dto.lastPositionSeconds,
+        }),
       },
     });
   }
@@ -339,7 +361,10 @@ export class StudentService {
       };
     }
 
-    await this.findLessonInCourseOrThrow(lessonId, enrollment.courseId);
+    const lesson = await this.findLessonInCourseOrThrow(lessonId, enrollment.courseId);
+    if (lesson.type === LessonType.SCORM) {
+      throw new BadRequestException('Aulas SCORM são concluídas pelo status enviado pelo pacote');
+    }
 
     // Mark lesson as completed (idempotent)
     await this.prisma.lessonProgress.upsert({
@@ -349,7 +374,11 @@ export class StudentService {
     });
 
     const progressPct = await this.recalculateProgress(enrollmentId, enrollment.courseId);
-    const completed = await this.checkAndCompleteEnrollment(enrollmentId, enrollment.courseId, progressPct);
+    const completed = await this.checkAndCompleteEnrollment(
+      enrollmentId,
+      enrollment.courseId,
+      progressPct,
+    );
 
     const updatedStatus = completed ? EnrollmentStatus.COMPLETED : EnrollmentStatus.IN_PROGRESS;
 
@@ -357,6 +386,136 @@ export class StudentService {
       progressPercentage: progressPct,
       enrollmentCompleted: completed,
       enrollmentStatus: updatedStatus,
+    };
+  }
+
+  async createScormLaunch(
+    enrollmentId: string,
+    lessonId: string,
+    userId: string,
+  ): Promise<ScormLaunchResponseDto> {
+    const enrollment = await this.findEnrollmentOrThrow(enrollmentId, userId);
+    const lesson = await this.prisma.lesson.findFirst({
+      where: { id: lessonId, module: { courseId: enrollment.courseId } },
+      include: { scormPackage: true },
+    });
+
+    if (
+      !lesson ||
+      lesson.type !== LessonType.SCORM ||
+      !lesson.scormPackage ||
+      !lesson.scormLaunchUrl
+    ) {
+      throw new NotFoundException('Conteúdo SCORM não encontrado');
+    }
+
+    const [progress, user] = await Promise.all([
+      this.prisma.lessonProgress.findUnique({
+        where: { enrollmentId_lessonId: { enrollmentId, lessonId } },
+      }),
+      this.prisma.user.findUnique({
+        where: { id: userId },
+        select: { name: true },
+      }),
+    ]);
+
+    if (!user) throw new NotFoundException('Aluno não encontrado');
+
+    const launch = this.scormRuntime.createLaunchUrl({
+      launchUrl: this.scormRuntime.buildPackageAssetUrl(
+        lesson.scormPackage.storageKey,
+        lesson.scormLaunchUrl,
+      ),
+      studentId: userId,
+      studentName: user.name,
+      lessonStatus: progress?.scormLessonStatus ?? null,
+      scoreRaw:
+        progress?.scormScoreRaw === null || progress?.scormScoreRaw === undefined
+          ? null
+          : Number(progress.scormScoreRaw),
+      scoreMin:
+        progress?.scormScoreMin === null || progress?.scormScoreMin === undefined
+          ? null
+          : Number(progress.scormScoreMin),
+      scoreMax:
+        progress?.scormScoreMax === null || progress?.scormScoreMax === undefined
+          ? null
+          : Number(progress.scormScoreMax),
+      totalTimeSeconds: progress?.scormTotalTimeSeconds ?? 0,
+      lessonLocation: progress?.scormLessonLocation ?? null,
+      suspendData: progress?.scormSuspendData ?? null,
+    });
+
+    return launch;
+  }
+
+  async commitScormProgress(
+    enrollmentId: string,
+    lessonId: string,
+    userId: string,
+    dto: ScormCommitDto,
+  ): Promise<CompleteLessonResponseDto> {
+    const enrollment = await this.findEnrollmentOrThrow(enrollmentId, userId);
+    const lesson = await this.findLessonInCourseOrThrow(lessonId, enrollment.courseId);
+    if (lesson.type !== LessonType.SCORM) {
+      throw new BadRequestException('A aula informada não é do tipo SCORM');
+    }
+
+    const current = await this.prisma.lessonProgress.findUnique({
+      where: { enrollmentId_lessonId: { enrollmentId, lessonId } },
+    });
+    const completedAt =
+      dto.lessonStatus === 'passed' || dto.lessonStatus === 'completed'
+        ? (current?.completedAt ?? new Date())
+        : current?.completedAt;
+
+    await this.prisma.lessonProgress.upsert({
+      where: { enrollmentId_lessonId: { enrollmentId, lessonId } },
+      create: {
+        enrollmentId,
+        lessonId,
+        startedAt: new Date(),
+        completedAt: completedAt ?? null,
+        watchedSeconds: dto.totalTimeSeconds,
+        scormLessonStatus: dto.lessonStatus,
+        scormScoreRaw: dto.scoreRaw ?? null,
+        scormScoreMin: dto.scoreMin ?? null,
+        scormScoreMax: dto.scoreMax ?? null,
+        scormTotalTimeSeconds: dto.totalTimeSeconds,
+        scormLessonLocation: dto.lessonLocation ?? null,
+        scormSuspendData: dto.suspendData ?? null,
+      },
+      update: {
+        completedAt,
+        watchedSeconds: dto.totalTimeSeconds,
+        scormLessonStatus: dto.lessonStatus,
+        scormScoreRaw: dto.scoreRaw ?? null,
+        scormScoreMin: dto.scoreMin ?? null,
+        scormScoreMax: dto.scoreMax ?? null,
+        scormTotalTimeSeconds: dto.totalTimeSeconds,
+        scormLessonLocation: dto.lessonLocation ?? null,
+        scormSuspendData: dto.suspendData ?? null,
+      },
+    });
+
+    if (enrollment.status === EnrollmentStatus.COMPLETED) {
+      return {
+        progressPercentage: 100,
+        enrollmentCompleted: true,
+        enrollmentStatus: EnrollmentStatus.COMPLETED,
+      };
+    }
+
+    const progressPct = await this.recalculateProgress(enrollmentId, enrollment.courseId);
+    const completed = await this.checkAndCompleteEnrollment(
+      enrollmentId,
+      enrollment.courseId,
+      progressPct,
+    );
+    return {
+      progressPercentage: progressPct,
+      enrollmentCompleted: completed,
+      enrollmentStatus: completed ? EnrollmentStatus.COMPLETED : EnrollmentStatus.IN_PROGRESS,
     };
   }
 
@@ -488,14 +647,21 @@ export class StudentService {
     });
 
     // Non-blocking — failure doesn't roll back enrollment completion
-    this.certificatesService.generateForEnrollment(enrollmentId).catch((err: unknown) =>
+    this.certificatesService
+      .generateForEnrollment(enrollmentId)
+      .catch((err: unknown) =>
       this.logger.error(`Certificate generation failed for enrollment ${enrollmentId}`, err),
     );
 
     // Notify student
     this.notificationsService
       .create(
-        (await this.prisma.enrollment.findFirst({ where: { id: enrollmentId }, select: { userId: true } }))?.userId ?? '',
+        (
+          await this.prisma.enrollment.findFirst({
+            where: { id: enrollmentId },
+            select: { userId: true },
+          })
+        )?.userId ?? '',
         'Curso concluído! 🎉',
         'Parabéns! Você concluiu um treinamento.',
       )
@@ -513,10 +679,7 @@ export class StudentService {
   ): StudentCourseDto {
     const storeAccess = course.storeAccess[0];
     const moduleCount = course._count.modules;
-    const lessonCount = course.modules.reduce(
-      (sum, m) => sum + (m._count?.lessons ?? 0),
-      0,
-    );
+    const lessonCount = course.modules.reduce((sum, m) => sum + (m._count?.lessons ?? 0), 0);
 
     const enrollmentSummary: EnrollmentSummaryDto | null = enrollment
       ? {
@@ -541,16 +704,15 @@ export class StudentService {
       publishedAt: course.publishedAt!,
       moduleCount,
       lessonCount,
-      assignmentType: (storeAccess?.assignmentType ?? CourseAssignmentType.OPTIONAL) as CourseAssignmentType,
+      assignmentType: (storeAccess?.assignmentType ??
+        CourseAssignmentType.OPTIONAL) as CourseAssignmentType,
       enrollment: enrollmentSummary,
       isFavorited: (course.favorites?.length ?? 0) > 0,
     };
   }
 
   private toEnrollmentDetailDto(enrollment: EnrollmentWithDetails): EnrollmentDetailDto {
-    const progressMap = new Map(
-      enrollment.lessonProgress.map((p) => [p.lessonId, p]),
-    );
+    const progressMap = new Map(enrollment.lessonProgress.map((p) => [p.lessonId, p]));
 
     const modules: ModuleWithProgressDto[] = enrollment.course.modules.map((module) => ({
       id: module.id,
@@ -576,6 +738,12 @@ export class StudentService {
                 completedAt: p.completedAt,
                 watchedSeconds: p.watchedSeconds,
                 lastPositionSeconds: p.lastPositionSeconds,
+                scormLessonStatus: p.scormLessonStatus,
+                scormScoreRaw: p.scormScoreRaw === null ? null : Number(p.scormScoreRaw),
+                scormScoreMin: p.scormScoreMin === null ? null : Number(p.scormScoreMin),
+                scormScoreMax: p.scormScoreMax === null ? null : Number(p.scormScoreMax),
+                scormTotalTimeSeconds: p.scormTotalTimeSeconds,
+                scormLessonLocation: p.scormLessonLocation,
               }
             : null,
         };

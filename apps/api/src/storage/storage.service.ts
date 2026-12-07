@@ -15,9 +15,7 @@ const ALLOWED_MIMETYPES: Record<string, string> = {
 export class StorageService {
   private readonly logger = new Logger(StorageService.name);
 
-  constructor(
-    @Inject(STORAGE_ADAPTER) private readonly adapter: StorageAdapterInterface,
-  ) {}
+  constructor(@Inject(STORAGE_ADAPTER) private readonly adapter: StorageAdapterInterface) {}
 
   /**
    * Upload a file and return the public URL.
@@ -44,6 +42,28 @@ export class StorageService {
     const url = await this.adapter.upload(key, buffer, mimetype);
     this.logger.log(`Uploaded: ${key}`);
     return url;
+  }
+
+  async uploadPackageAsset(
+    packageKey: string,
+    relativePath: string,
+    buffer: Buffer,
+    mimetype: string,
+  ): Promise<void> {
+    const segments = `${packageKey}/${relativePath}`.split('/');
+    if (
+      segments.some(
+        (segment) => !segment || segment === '.' || segment === '..' || segment.includes('\\'),
+      )
+    ) {
+      throw new Error('Invalid package asset path');
+    }
+
+    await this.adapter.upload(segments.join('/'), buffer, mimetype);
+  }
+
+  async deleteKey(key: string): Promise<void> {
+    await this.adapter.delete(key);
   }
 
   async delete(url: string): Promise<void> {

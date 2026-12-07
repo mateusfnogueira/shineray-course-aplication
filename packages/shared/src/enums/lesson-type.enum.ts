@@ -3,4 +3,5 @@ export enum LessonType {
   SLIDES = 'SLIDES',
   DOCUMENT = 'DOCUMENT',
   TEXT = 'TEXT',
+  SCORM = 'SCORM',
 }

@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsInt, IsOptional, IsString, Min } from 'class-validator';
+import { IsIn, IsInt, IsNumber, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 import { Type } from 'class-transformer';
 import { EnrollmentStatus, CourseAssignmentType } from '@compliance/shared';
 
@@ -42,6 +42,57 @@ export class UpdateLessonProgressDto {
   lastPositionSeconds?: number;
 }
 
+export const SCORM_LESSON_STATUSES = [
+  'passed',
+  'completed',
+  'failed',
+  'incomplete',
+  'browsed',
+  'not attempted',
+] as const;
+
+export class ScormCommitDto {
+  @IsIn(SCORM_LESSON_STATUSES)
+  lessonStatus: (typeof SCORM_LESSON_STATUSES)[number];
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 3, allowNaN: false, allowInfinity: false })
+  @Min(-100000000)
+  @Max(100000000)
+  scoreRaw?: number | null;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 3, allowNaN: false, allowInfinity: false })
+  @Min(-100000000)
+  @Max(100000000)
+  scoreMin?: number | null;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 3, allowNaN: false, allowInfinity: false })
+  @Min(-100000000)
+  @Max(100000000)
+  scoreMax?: number | null;
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(31536000)
+  totalTimeSeconds: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  lessonLocation?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(4096)
+  suspendData?: string | null;
+}
+
 // ─── Responses ────────────────────────────────────────────────────────────────
 
 export class EnrollmentSummaryDto {
@@ -66,7 +117,8 @@ export class StudentCourseDto {
   @ApiProperty() moduleCount: number;
   @ApiProperty() lessonCount: number;
   @ApiProperty({ enum: CourseAssignmentType }) assignmentType: CourseAssignmentType;
-  @ApiProperty({ nullable: true, type: EnrollmentSummaryDto }) enrollment: EnrollmentSummaryDto | null;
+  @ApiProperty({ nullable: true, type: EnrollmentSummaryDto })
+  enrollment: EnrollmentSummaryDto | null;
   @ApiProperty() isFavorited: boolean;
 }
 
@@ -75,6 +127,12 @@ export class LessonProgressDto {
   @ApiProperty({ nullable: true }) completedAt: Date | null;
   @ApiProperty({ nullable: true }) watchedSeconds: number | null;
   @ApiProperty({ nullable: true }) lastPositionSeconds: number | null;
+  @ApiProperty({ nullable: true }) scormLessonStatus: string | null;
+  @ApiProperty({ nullable: true }) scormScoreRaw: number | null;
+  @ApiProperty({ nullable: true }) scormScoreMin: number | null;
+  @ApiProperty({ nullable: true }) scormScoreMax: number | null;
+  @ApiProperty({ nullable: true }) scormTotalTimeSeconds: number | null;
+  @ApiProperty({ nullable: true }) scormLessonLocation: string | null;
 }
 
 export class LessonWithProgressDto {
@@ -115,6 +173,11 @@ export class CompleteLessonResponseDto {
   @ApiProperty() progressPercentage: number;
   @ApiProperty() enrollmentCompleted: boolean;
   @ApiProperty({ enum: EnrollmentStatus }) enrollmentStatus: EnrollmentStatus;
+}
+
+export class ScormLaunchResponseDto {
+  @ApiProperty() url: string;
+  @ApiProperty() contentOrigin: string;
 }
 
 export class StudentDashboardStatsDto {

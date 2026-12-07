@@ -1,12 +1,32 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
-import { Plus, Trash2, ChevronUp, ChevronDown, Video, FileText, File } from 'lucide-react';
+import {
+  Plus,
+  Trash2,
+  ChevronUp,
+  ChevronDown,
+  Video,
+  FileText,
+  File,
+  Package,
+  Upload,
+} from 'lucide-react';
 import { Button, Card, CardContent, CardHeader, CardTitle, Input, Separator } from '@compliance/ui';
-import { getCourse, createModule, updateModule, deleteModule, reorderModules, createLesson, updateLesson, deleteLesson } from '@/lib/courses';
+import {
+  getCourse,
+  createModule,
+  updateModule,
+  deleteModule,
+  reorderModules,
+  createLesson,
+  updateLesson,
+  deleteLesson,
+  importScormIntoCourse,
+} from '@/lib/courses';
 import type { ModuleDto, LessonDto } from '@/lib/courses';
 
 // ─── YouTube URL validation helper ───────────────────────────────────────────
@@ -15,10 +35,13 @@ function parseYouTubeId(url: string): string | null {
   if (/^[a-zA-Z0-9_-]{11}$/.test(trimmed)) return trimmed;
   try {
     const u = new URL(trimmed);
-    if (u.hostname.includes('youtube.com') && u.pathname === '/watch') return u.searchParams.get('v');
+    if (u.hostname.includes('youtube.com') && u.pathname === '/watch')
+      return u.searchParams.get('v');
     if (u.hostname === 'youtu.be') return u.pathname.slice(1);
     if (u.pathname.startsWith('/embed/')) return u.pathname.split('/embed/')[1] ?? null;
-  } catch { /* not a URL */ }
+  } catch {
+    /* not a URL */
+  }
   return null;
 }
 
@@ -27,6 +50,7 @@ const LESSON_TYPE_ICONS: Record<string, React.ReactNode> = {
   TEXT: <FileText className="h-3.5 w-3.5" />,
   SLIDES: <File className="h-3.5 w-3.5" />,
   DOCUMENT: <File className="h-3.5 w-3.5" />,
+  SCORM: <Package className="h-3.5 w-3.5" />,
 };
 
 // ─── Lesson row component ─────────────────────────────────────────────────────
@@ -77,20 +101,44 @@ function LessonRow({
   return (
     <div className="flex items-center gap-2 rounded-md border bg-background p-2">
       <div className="flex flex-col gap-0.5">
-        <button onClick={() => onReorder(lesson.id, 'up')} disabled={isFirst} className="rounded p-0.5 hover:bg-muted disabled:opacity-30" aria-label="Mover aula para cima"><ChevronUp className="h-3 w-3" /></button>
-        <button onClick={() => onReorder(lesson.id, 'down')} disabled={isLast} className="rounded p-0.5 hover:bg-muted disabled:opacity-30" aria-label="Mover aula para baixo"><ChevronDown className="h-3 w-3" /></button>
+        <button
+          onClick={() => onReorder(lesson.id, 'up')}
+          disabled={isFirst}
+          className="rounded p-0.5 hover:bg-muted disabled:opacity-30"
+          aria-label="Mover aula para cima"
+        >
+          <ChevronUp className="h-3 w-3" />
+        </button>
+        <button
+          onClick={() => onReorder(lesson.id, 'down')}
+          disabled={isLast}
+          className="rounded p-0.5 hover:bg-muted disabled:opacity-30"
+          aria-label="Mover aula para baixo"
+        >
+          <ChevronDown className="h-3 w-3" />
+        </button>
       </div>
 
-      <span className="flex items-center gap-1 text-muted-foreground">{LESSON_TYPE_ICONS[lesson.type]}</span>
+      <span className="flex items-center gap-1 text-muted-foreground">
+        {LESSON_TYPE_ICONS[lesson.type]}
+      </span>
 
       {editing ? (
         <div className="flex flex-1 flex-col gap-1.5">
-          <Input value={title} onChange={(e) => setTitle(e.target.value)} className="h-7 text-sm" aria-label="Título da aula" />
+          <Input
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            className="h-7 text-sm"
+            aria-label="Título da aula"
+          />
           {lesson.type === 'VIDEO' && (
             <div>
               <Input
                 value={youtubeUrl}
-                onChange={(e) => { setYoutubeUrl(e.target.value); setUrlError(null); }}
+                onChange={(e) => {
+                  setYoutubeUrl(e.target.value);
+                  setUrlError(null);
+                }}
                 placeholder="https://youtube.com/watch?v=... ou ID direto"
                 className="h-7 text-xs"
                 aria-label="URL do YouTube"
@@ -104,10 +152,21 @@ function LessonRow({
             </div>
           )}
           <div className="flex gap-1">
-            <Button size="sm" variant="outline" className="h-6 text-xs" onClick={handleSave} disabled={updateMutation.isPending}>
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-6 text-xs"
+              onClick={handleSave}
+              disabled={updateMutation.isPending}
+            >
               {updateMutation.isPending ? '…' : 'Salvar'}
             </Button>
-            <Button size="sm" variant="ghost" className="h-6 text-xs" onClick={() => setEditing(false)}>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="h-6 text-xs"
+              onClick={() => setEditing(false)}
+            >
               Cancelar
             </Button>
           </div>
@@ -116,9 +175,18 @@ function LessonRow({
         <>
           <span className="flex-1 text-sm">
             {lesson.title}
-            {!lesson.required && <span className="ml-1 text-xs text-muted-foreground">(opcional)</span>}
+            {!lesson.required && (
+              <span className="ml-1 text-xs text-muted-foreground">(opcional)</span>
+            )}
           </span>
-          <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={() => setEditing(true)}>Editar</Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-6 px-2 text-xs"
+            onClick={() => setEditing(true)}
+          >
+            Editar
+          </Button>
           <Button
             size="sm"
             variant="ghost"
@@ -216,7 +284,10 @@ function AddLessonForm({
         <div>
           <Input
             value={youtubeUrl}
-            onChange={(e) => { setYoutubeUrl(e.target.value); setUrlError(null); }}
+            onChange={(e) => {
+              setYoutubeUrl(e.target.value);
+              setUrlError(null);
+            }}
             placeholder="https://youtube.com/watch?v=ID ou ID direto"
             className="h-8 text-xs"
             aria-label="URL do YouTube"
@@ -236,10 +307,17 @@ function AddLessonForm({
       )}
 
       <div className="flex gap-1.5">
-        <Button size="sm" className="h-7 text-xs" onClick={handleAdd} disabled={mutation.isPending || !title.trim()}>
+        <Button
+          size="sm"
+          className="h-7 text-xs"
+          onClick={handleAdd}
+          disabled={mutation.isPending || !title.trim()}
+        >
           {mutation.isPending ? 'Adicionando…' : 'Adicionar aula'}
         </Button>
-        <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={onCancel}>Cancelar</Button>
+        <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={onCancel}>
+          Cancelar
+        </Button>
       </div>
     </div>
   );
@@ -308,8 +386,22 @@ function ModuleCard({
       <CardHeader className="pb-2">
         <div className="flex items-center gap-2">
           <div className="flex flex-col gap-0.5 shrink-0">
-            <button onClick={() => onModuleReorder(module.id, 'up')} disabled={isFirst} className="rounded p-0.5 hover:bg-muted disabled:opacity-30" aria-label="Mover módulo para cima"><ChevronUp className="h-3 w-3" /></button>
-            <button onClick={() => onModuleReorder(module.id, 'down')} disabled={isLast} className="rounded p-0.5 hover:bg-muted disabled:opacity-30" aria-label="Mover módulo para baixo"><ChevronDown className="h-3 w-3" /></button>
+            <button
+              onClick={() => onModuleReorder(module.id, 'up')}
+              disabled={isFirst}
+              className="rounded p-0.5 hover:bg-muted disabled:opacity-30"
+              aria-label="Mover módulo para cima"
+            >
+              <ChevronUp className="h-3 w-3" />
+            </button>
+            <button
+              onClick={() => onModuleReorder(module.id, 'down')}
+              disabled={isLast}
+              className="rounded p-0.5 hover:bg-muted disabled:opacity-30"
+              aria-label="Mover módulo para baixo"
+            >
+              <ChevronDown className="h-3 w-3" />
+            </button>
           </div>
 
           {editingTitle ? (
@@ -320,15 +412,37 @@ function ModuleCard({
                 className="h-7 flex-1 text-sm font-medium"
                 aria-label="Título do módulo"
               />
-              <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => updateModuleMutation.mutate({ title })} disabled={updateModuleMutation.isPending}>
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-7 text-xs"
+                onClick={() => updateModuleMutation.mutate({ title })}
+                disabled={updateModuleMutation.isPending}
+              >
                 {updateModuleMutation.isPending ? '…' : 'Salvar'}
               </Button>
-              <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setEditingTitle(false)}>Cancelar</Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="h-7 text-xs"
+                onClick={() => setEditingTitle(false)}
+              >
+                Cancelar
+              </Button>
             </div>
           ) : (
             <>
-              <CardTitle className="flex-1 text-sm">{module.order}. {module.title}</CardTitle>
-              <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={() => setEditingTitle(true)}>Editar</Button>
+              <CardTitle className="flex-1 text-sm">
+                {module.order}. {module.title}
+              </CardTitle>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="h-6 px-2 text-xs"
+                onClick={() => setEditingTitle(true)}
+              >
+                Editar
+              </Button>
               <Button
                 size="sm"
                 variant="ghost"
@@ -391,6 +505,7 @@ function ModuleCard({
 export default function ModulesPage(): React.JSX.Element {
   const { courseId } = useParams<{ courseId: string }>();
   const queryClient = useQueryClient();
+  const scormFileInput = useRef<HTMLInputElement>(null);
   const [addingModule, setAddingModule] = useState(false);
   const [newModuleTitle, setNewModuleTitle] = useState('');
 
@@ -427,6 +542,11 @@ export default function ModulesPage(): React.JSX.Element {
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['course', courseId] }),
   });
 
+  const importScormMutation = useMutation({
+    mutationFn: (file: File) => importScormIntoCourse(courseId, file),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['course', courseId] }),
+  });
+
   if (isLoading) return <div className="text-sm text-muted-foreground">Carregando…</div>;
 
   const sortedModules = [...(course?.modules ?? [])].sort((a, b) => a.order - b.order);
@@ -439,13 +559,50 @@ export default function ModulesPage(): React.JSX.Element {
           <p className="text-sm text-muted-foreground">{course?.title}</p>
         </div>
         <div className="flex gap-2">
-          <Button variant="outline" asChild><Link href={`/admin/courses/${courseId}`}>Voltar</Link></Button>
-          <Button variant="outline" asChild><Link href={`/admin/courses/${courseId}/stores`}>Lojas</Link></Button>
-          <Button variant="outline" asChild><Link href={`/admin/courses/${courseId}/publish`}>Publicar</Link></Button>
+          <input
+            ref={scormFileInput}
+            type="file"
+            accept=".zip,application/zip"
+            className="sr-only"
+            aria-label="Selecionar pacote SCORM"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              if (file) importScormMutation.mutate(file);
+              event.currentTarget.value = '';
+            }}
+          />
+          <Button
+            variant="outline"
+            onClick={() => scormFileInput.current?.click()}
+            disabled={importScormMutation.isPending || course?.status !== 'DRAFT'}
+          >
+            <Upload className="mr-2 h-4 w-4" />
+            {importScormMutation.isPending ? 'Importando…' : 'Importar SCORM'}
+          </Button>
+          <Button variant="outline" asChild>
+            <Link href={`/admin/courses/${courseId}`}>Voltar</Link>
+          </Button>
+          <Button variant="outline" asChild>
+            <Link href={`/admin/courses/${courseId}/stores`}>Lojas</Link>
+          </Button>
+          <Button variant="outline" asChild>
+            <Link href={`/admin/courses/${courseId}/publish`}>Publicar</Link>
+          </Button>
         </div>
       </div>
 
       <Separator />
+
+      {importScormMutation.isError && (
+        <div
+          role="alert"
+          className="rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+        >
+          {importScormMutation.error instanceof Error
+            ? importScormMutation.error.message
+            : 'Erro ao importar o pacote SCORM'}
+        </div>
+      )}
 
       {sortedModules.map((module, idx) => (
         <ModuleCard
@@ -454,7 +611,9 @@ export default function ModulesPage(): React.JSX.Element {
           courseId={courseId}
           isFirst={idx === 0}
           isLast={idx === sortedModules.length - 1}
-          onModuleReorder={(id, dir) => reorderModulesMutation.mutate({ moduleId: id, direction: dir })}
+          onModuleReorder={(id, dir) =>
+            reorderModulesMutation.mutate({ moduleId: id, direction: dir })
+          }
         />
       ))}
 
@@ -477,7 +636,14 @@ export default function ModulesPage(): React.JSX.Element {
               >
                 {createModuleMutation.isPending ? 'Criando…' : 'Criar módulo'}
               </Button>
-              <Button size="sm" variant="ghost" onClick={() => { setAddingModule(false); setNewModuleTitle(''); }}>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setAddingModule(false);
+                  setNewModuleTitle('');
+                }}
+              >
                 Cancelar
               </Button>
             </div>

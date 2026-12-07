@@ -5,7 +5,15 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { Plus, BookOpen } from 'lucide-react';
 import { Button } from '@compliance/ui';
-import { Table, TableBody, TableCell, TableEmpty, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableEmpty,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
 import { CourseStatusBadge } from '@/components/ui/course-status-badge';
 import { listCourses, archiveCourse } from '@/lib/courses';
 import { CourseStatus } from '@compliance/shared';
@@ -20,7 +28,8 @@ export default function CoursesPage(): React.JSX.Element {
 
   const { data, isLoading, isError } = useQuery({
     queryKey: ['courses', page, debouncedSearch, statusFilter],
-    queryFn: () => listCourses({
+    queryFn: () =>
+      listCourses({
       page,
       limit: 20,
       search: debouncedSearch || undefined,
@@ -49,12 +58,17 @@ export default function CoursesPage(): React.JSX.Element {
           <h1 className="text-2xl font-bold tracking-tight">Cursos</h1>
           <p className="text-sm text-muted-foreground">Gerencie os treinamentos da plataforma</p>
         </div>
+        <div className="flex gap-2">
+          <Button variant="outline" asChild>
+            <Link href="/admin/courses/scorm-import">Importar SCORM</Link>
+          </Button>
         <Button asChild>
           <Link href="/admin/courses/new">
             <Plus className="mr-2 h-4 w-4" />
             Novo curso
           </Link>
         </Button>
+        </div>
       </div>
 
       <div className="flex items-center gap-2">
@@ -68,7 +82,10 @@ export default function CoursesPage(): React.JSX.Element {
         />
         <select
           value={statusFilter}
-          onChange={(e) => { setStatusFilter(e.target.value as CourseStatus | ''); setPage(1); }}
+          onChange={(e) => {
+            setStatusFilter(e.target.value as CourseStatus | '');
+            setPage(1);
+          }}
           className="h-9 rounded-md border border-input bg-background px-3 text-sm"
           aria-label="Filtrar por status"
         >
@@ -122,7 +139,9 @@ export default function CoursesPage(): React.JSX.Element {
                     {course.title}
                   </Link>
                 </TableCell>
-                <TableCell><CourseStatusBadge status={course.status} /></TableCell>
+                <TableCell>
+                  <CourseStatusBadge status={course.status} />
+                </TableCell>
                 <TableCell className="text-muted-foreground text-sm">
                   {formatDuration(course.estimatedDurationMinutes)}
                 </TableCell>
@@ -162,11 +181,29 @@ export default function CoursesPage(): React.JSX.Element {
 
       {data && data.meta.totalPages > 1 && (
         <div className="flex items-center justify-between text-sm text-muted-foreground">
-          <span>{data.meta.total} curso{data.meta.total !== 1 ? 's' : ''}</span>
+          <span>
+            {data.meta.total} curso{data.meta.total !== 1 ? 's' : ''}
+          </span>
           <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" disabled={page === 1} onClick={() => setPage((p) => p - 1)}>Anterior</Button>
-            <span>{page} / {data.meta.totalPages}</span>
-            <Button variant="outline" size="sm" disabled={page === data.meta.totalPages} onClick={() => setPage((p) => p + 1)}>Próxima</Button>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={page === 1}
+              onClick={() => setPage((p) => p - 1)}
+            >
+              Anterior
+            </Button>
+            <span>
+              {page} / {data.meta.totalPages}
+            </span>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={page === data.meta.totalPages}
+              onClick={() => setPage((p) => p + 1)}
+            >
+              Próxima
+            </Button>
           </div>
         </div>
       )}
@@ -174,4 +211,8 @@ export default function CoursesPage(): React.JSX.Element {
   );
 }
 
-declare global { interface Window { __searchTimer: number; } }
+declare global {
+  interface Window {
+    __searchTimer: number;
+  }
+}

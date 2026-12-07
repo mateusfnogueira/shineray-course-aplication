@@ -3,8 +3,9 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { ValidationPipe, VersioningType } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { Logger } from 'nestjs-pino';
+import { ConfigService } from '@nestjs/config';
 import helmet from 'helmet';
-import { join } from 'path';
+import { isAbsolute, resolve } from 'path';
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const cookieParser = require('cookie-parser') as () => RequestHandler;
 import type { RequestHandler } from 'express';
@@ -13,8 +14,11 @@ import { AppModule } from './app.module';
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { bufferLogs: true });
 
-  // Serve uploaded files (certificates, course covers) as static assets
-  app.useStaticAssets(join(process.cwd(), 'uploads'), { prefix: '/uploads' });
+  const config = app.get(ConfigService);
+  const storageDir = config.get<string>('STORAGE_LOCAL_DIR', 'uploads');
+  app.useStaticAssets(isAbsolute(storageDir) ? storageDir : resolve(process.cwd(), storageDir), {
+    prefix: '/uploads',
+  });
 
   app.useLogger(app.get(Logger));
 

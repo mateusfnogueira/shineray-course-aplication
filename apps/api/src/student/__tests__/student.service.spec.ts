@@ -1,6 +1,7 @@
 import { Test } from '@nestjs/testing';
 import { NotFoundException } from '@nestjs/common';
 import { StudentService } from '../student.service';
+import { ScormRuntimeService } from '../scorm-runtime.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CertificatesService } from '../../certificates/certificates.service';
 import { NotificationsService } from '../../notifications/notifications.service';
@@ -83,6 +84,13 @@ describe('StudentService', () => {
         { provide: PrismaService, useValue: mockPrisma },
         { provide: CertificatesService, useValue: { generateForEnrollment: jest.fn().mockResolvedValue(undefined) } },
         { provide: NotificationsService, useValue: { create: jest.fn().mockResolvedValue(undefined) } },
+        {
+          provide: ScormRuntimeService,
+          useValue: {
+            createLaunchUrl: jest.fn(),
+            buildPackageAssetUrl: jest.fn(),
+          },
+        },
       ],
     }).compile();
 

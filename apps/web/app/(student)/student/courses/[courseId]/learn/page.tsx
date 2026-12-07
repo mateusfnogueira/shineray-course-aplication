@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Suspense } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -15,6 +15,7 @@ import {
   PlayCircle,
   FileText,
   File,
+  Package,
 } from 'lucide-react';
 import { Button, Separator } from '@compliance/ui';
 import { YouTubePlayer } from '@/components/ui/youtube-player';
@@ -24,8 +25,10 @@ import {
   getEnrollment,
   startLesson,
   completeLesson,
+  createScormLaunch,
+  commitScormProgress,
 } from '@/lib/student';
-import type { EnrollmentDetailDto, LessonWithProgressDto } from '@/lib/student';
+import type { EnrollmentDetailDto, LessonWithProgressDto, ScormCommitInput } from '@/lib/student';
 import { cn } from '@/lib/utils';
 
 const TYPE_ICONS: Record<string, React.ReactNode> = {
@@ -33,6 +36,7 @@ const TYPE_ICONS: Record<string, React.ReactNode> = {
   TEXT: <FileText className="h-3.5 w-3.5 shrink-0" />,
   SLIDES: <File className="h-3.5 w-3.5 shrink-0" />,
   DOCUMENT: <File className="h-3.5 w-3.5 shrink-0" />,
+  SCORM: <Package className="h-3.5 w-3.5 shrink-0" />,
 };
 
 function flattenLessons(enrollment: EnrollmentDetailDto): LessonWithProgressDto[] {
@@ -48,16 +52,54 @@ function findFirstUncompletedLesson(enrollment: EnrollmentDetailDto): LessonWith
   return enrollment.modules[0]?.lessons[0] ?? null;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isScormCommitInput(value: unknown): value is ScormCommitInput {
+  if (!isRecord(value)) return false;
+  const statuses: readonly string[] = [
+    'passed',
+    'completed',
+    'failed',
+    'incomplete',
+    'browsed',
+    'not attempted',
+  ];
+  const scoreIsValid = (score: unknown): boolean =>
+    score === null || (typeof score === 'number' && Number.isFinite(score));
+
+  return (
+    typeof value.lessonStatus === 'string' &&
+    statuses.includes(value.lessonStatus) &&
+    scoreIsValid(value.scoreRaw) &&
+    scoreIsValid(value.scoreMin) &&
+    scoreIsValid(value.scoreMax) &&
+    typeof value.totalTimeSeconds === 'number' &&
+    Number.isInteger(value.totalTimeSeconds) &&
+    value.totalTimeSeconds >= 0 &&
+    typeof value.lessonLocation === 'string' &&
+    typeof value.suspendData === 'string'
+  );
+}
+
+function isScormCommitMessage(
+  value: unknown,
+): value is { type: 'scorm-commit'; payload: ScormCommitInput } {
+  return isRecord(value) && value.type === 'scorm-commit' && isScormCommitInput(value.payload);
+}
+
 function LearnContent(): React.JSX.Element {
   const { courseId } = useParams<{ courseId: string }>();
   const searchParams = useSearchParams();
   const router = useRouter();
   const queryClient = useQueryClient();
+  const scormFrameRef = useRef<HTMLIFrameElement | null>(null);
+  const scormCommitQueue = useRef<Promise<void>>(Promise.resolve());
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [enrollmentId, setEnrollmentId] = useState<string | null>(null);
-  const [activeLessonId, setActiveLessonId] = useState<string | null>(
-    searchParams.get('lessonId'),
-  );
+  const [scormSaveError, setScormSaveError] = useState<string | null>(null);
+  const [activeLessonId, setActiveLessonId] = useState<string | null>(searchParams.get('lessonId'));
 
   // Step 1: ensure enrolled
   const startMutation = useMutation({
@@ -108,9 +150,50 @@ function LearnContent(): React.JSX.Element {
   const prevLesson = activeIdx > 0 ? allLessons[activeIdx - 1] : null;
   const nextLesson = activeIdx < allLessons.length - 1 ? allLessons[activeIdx + 1] : null;
 
+  const scormLaunchQuery = useQuery({
+    queryKey: ['scorm-launch', enrollmentId, activeLesson?.id],
+    queryFn: () => createScormLaunch(enrollmentId!, activeLesson!.id),
+    enabled: !!enrollmentId && activeLesson?.type === 'SCORM',
+    staleTime: 50 * 60 * 1000,
+  });
+
+  useEffect(() => {
+    const launch = scormLaunchQuery.data;
+    const frame = scormFrameRef.current;
+    if (!launch || !frame || !enrollmentId || activeLesson?.type !== 'SCORM') return;
+
+    const handleScormMessage = (event: MessageEvent<unknown>): void => {
+      if (
+        event.origin !== launch.contentOrigin ||
+        event.source !== frame.contentWindow ||
+        !isScormCommitMessage(event.data)
+      ) {
+        return;
+      }
+
+      const lessonId = activeLesson.id;
+      const payload = event.data.payload;
+      scormCommitQueue.current = scormCommitQueue.current
+        .then(async () => {
+          await commitScormProgress(enrollmentId, lessonId, payload);
+          setScormSaveError(null);
+          await queryClient.invalidateQueries({ queryKey: ['enrollment', enrollmentId] });
+        })
+        .catch((error: unknown) => {
+          setScormSaveError(
+            error instanceof Error ? error.message : 'Não foi possível salvar o progresso SCORM.',
+          );
+        });
+    };
+
+    window.addEventListener('message', handleScormMessage);
+    return () => window.removeEventListener('message', handleScormMessage);
+  }, [activeLesson, enrollmentId, queryClient, scormLaunchQuery.data]);
+
   const selectLesson = useCallback(
     (lesson: LessonWithProgressDto) => {
       setActiveLessonId(lesson.id);
+      setScormSaveError(null);
       setSidebarOpen(false);
       if (enrollmentId) {
         startLessonMutation.mutate(lesson.id);
@@ -259,7 +342,9 @@ function LearnContent(): React.JSX.Element {
               </div>
 
               {/* VIDEO */}
-              {activeLesson.type === 'VIDEO' && activeLesson.youtubeEmbedUrl && activeLesson.youtubeVideoId && (
+              {activeLesson.type === 'VIDEO' &&
+                activeLesson.youtubeEmbedUrl &&
+                activeLesson.youtubeVideoId && (
                 <YouTubePlayer
                   videoId={activeLesson.youtubeVideoId}
                   title={activeLesson.title}
@@ -289,9 +374,59 @@ function LearnContent(): React.JSX.Element {
                   <div className="text-center">
                     <File className="mx-auto mb-2 h-8 w-8 text-muted-foreground" />
                     <p className="text-sm text-muted-foreground">
-                      Visualização de {activeLesson.type === 'SLIDES' ? 'slides' : 'documento'} disponível em breve
+                      Visualização de {activeLesson.type === 'SLIDES' ? 'slides' : 'documento'}{' '}
+                      disponível em breve
                     </p>
                   </div>
+                </div>
+              )}
+
+              {activeLesson.type === 'SCORM' && (
+                <div className="space-y-2">
+                  {scormLaunchQuery.isLoading && (
+                    <div className="flex aspect-video items-center justify-center rounded-lg border bg-muted text-sm text-muted-foreground">
+                      Preparando o conteúdo SCORM…
+                    </div>
+                  )}
+                  {scormLaunchQuery.isError && (
+                    <div
+                      role="alert"
+                      className="rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+                    >
+                      {scormLaunchQuery.error instanceof Error
+                        ? scormLaunchQuery.error.message
+                        : 'Não foi possível abrir o conteúdo SCORM.'}
+                    </div>
+                  )}
+                  {scormLaunchQuery.data && (
+                    <iframe
+                      key={activeLesson.id}
+                      ref={scormFrameRef}
+                      src={scormLaunchQuery.data.url}
+                      title={activeLesson.title}
+                      sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-downloads"
+                      allow="fullscreen"
+                      referrerPolicy="no-referrer"
+                      className="min-h-[65vh] w-full rounded-lg border bg-background"
+                    />
+                  )}
+                  {scormSaveError && (
+                    <div
+                      role="alert"
+                      className="rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+                    >
+                      Erro ao salvar o progresso SCORM: {scormSaveError}
+                    </div>
+                  )}
+                  {activeLesson.progress?.scormLessonStatus && (
+                    <p className="text-xs text-muted-foreground">
+                      Status: {activeLesson.progress.scormLessonStatus}
+                      {activeLesson.progress.scormScoreRaw !== null &&
+                        ` · Nota: ${activeLesson.progress.scormScoreRaw}`}
+                      {activeLesson.progress.scormTotalTimeSeconds !== null &&
+                        ` · Tempo: ${Math.floor(activeLesson.progress.scormTotalTimeSeconds / 60)} min`}
+                    </p>
+                  )}
                 </div>
               )}
 
@@ -308,7 +443,13 @@ function LearnContent(): React.JSX.Element {
                   Anterior
                 </Button>
 
-                {!activeLesson.progress?.completedAt ? (
+                {activeLesson.type === 'SCORM' ? (
+                  <div className="flex flex-1 max-w-xs items-center justify-center text-center text-sm text-muted-foreground">
+                    {activeLesson.progress?.completedAt
+                      ? 'Aula SCORM concluída'
+                      : 'A conclusão é registrada pelo pacote'}
+                  </div>
+                ) : !activeLesson.progress?.completedAt ? (
                   <Button
                     onClick={() => completeLessonMutation.mutate(activeLesson.id)}
                     disabled={completeLessonMutation.isPending}

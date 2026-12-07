@@ -26,6 +26,17 @@ import type { CreateModuleDto, UpdateModuleDto, ReorderModulesDto } from './dto/
 import type { CreateLessonDto, UpdateLessonDto, ReorderLessonsDto } from './dto/lesson.dto';
 import type { SetStoreAccessDto } from './dto/store-access.dto';
 
+export interface ScormImportDetails {
+  packageId: string;
+  storageKey: string;
+  manifestTitle: string;
+  activities: Array<{
+    identifier: string;
+    title: string;
+    launchPath: string;
+  }>;
+}
+
 // ─── State machine ────────────────────────────────────────────────────────────
 
 const VALID_TRANSITIONS: Partial<Record<string, CourseStatus[]>> = {
@@ -61,13 +72,8 @@ export class CoursesService {
               some: {
                 storeId: requester.storeId ?? '',
                 active: true,
-                OR: [
-                  { availableFrom: null },
-                  { availableFrom: { lte: new Date() } },
-                ],
-                AND: [
-                  { OR: [{ availableUntil: null }, { availableUntil: { gte: new Date() } }] },
-                ],
+                OR: [{ availableFrom: null }, { availableFrom: { lte: new Date() } }],
+                AND: [{ OR: [{ availableUntil: null }, { availableUntil: { gte: new Date() } }] }],
               },
             },
           }),
@@ -194,7 +200,105 @@ export class CoursesService {
     return this.toCourseDto(course);
   }
 
-  async update(id: string, dto: UpdateCourseDto, requester: JwtPayload): Promise<CourseResponseDto> {
+  async createCourseFromScorm(
+    dto: CreateCourseDto,
+    scorm: ScormImportDetails,
+    requester: JwtPayload,
+  ): Promise<CourseResponseDto> {
+    this.assertMasterAdmin(requester);
+    const slug = await this.generateUniqueSlug(dto.title);
+
+    const course = await this.prisma.$transaction(async (tx) => {
+      const createdCourse = await tx.course.create({
+        data: {
+          title: dto.title,
+          slug,
+          shortDescription: dto.shortDescription,
+          description: dto.description,
+          estimatedDurationMinutes: dto.estimatedDurationMinutes,
+          minimumPassingScore: dto.minimumPassingScore ?? null,
+          maximumAttempts: dto.maximumAttempts ?? null,
+          certificateEnabled: dto.certificateEnabled ?? false,
+          status: CourseStatus.DRAFT,
+          createdById: requester.sub,
+        },
+      });
+
+      const module = await tx.courseModule.create({
+        data: { courseId: createdCourse.id, title: scorm.manifestTitle, order: 1 },
+      });
+      await this.createScormPackageContents(tx, createdCourse.id, module.id, scorm);
+      return createdCourse;
+    });
+
+    await this.writeAuditLog(requester.sub, 'COURSE_CREATED_FROM_SCORM', course.id, undefined, {
+      title: course.title,
+      slug: course.slug,
+      packageId: scorm.packageId,
+    });
+    this.logger.log(`SCORM course created: "${course.title}" (${course.id}) by ${requester.sub}`);
+    return this.toCourseDto({
+      ...course,
+      _count: { modules: 1 },
+      modules: [],
+      lessonCount: scorm.activities.length,
+    });
+  }
+
+  async addScormPackageToCourse(
+    courseId: string,
+    scorm: ScormImportDetails,
+    requester: JwtPayload,
+  ): Promise<{ courseId: string; moduleTitle: string; lessonCount: number }> {
+    this.assertMasterAdmin(requester);
+    const course = await this.findCourseOrThrow(courseId);
+    if (course.status !== CourseStatus.DRAFT) {
+      throw new BadRequestException('Pacotes SCORM só podem ser adicionados a cursos em rascunho');
+    }
+
+    const lastModule = await this.prisma.courseModule.findFirst({
+      where: { courseId },
+      orderBy: { order: 'desc' },
+      select: { order: true },
+    });
+    const moduleOrder = (lastModule?.order ?? 0) + 1;
+    const module = await this.prisma.$transaction(async (tx) => {
+      const createdModule = await tx.courseModule.create({
+        data: {
+          courseId,
+          title: scorm.manifestTitle,
+          order: moduleOrder,
+        },
+      });
+      await this.createScormPackageContents(tx, courseId, createdModule.id, scorm);
+      return createdModule;
+    });
+
+    await this.writeAuditLog(requester.sub, 'SCORM_PACKAGE_IMPORTED', courseId, undefined, {
+      packageId: scorm.packageId,
+      moduleTitle: module.title,
+    });
+    this.logger.log(`SCORM package ${scorm.packageId} added to course ${courseId}`);
+    return {
+      courseId,
+      moduleTitle: module.title,
+      lessonCount: scorm.activities.length,
+    };
+  }
+
+  async validateScormImportTarget(courseId: string, requester: JwtPayload): Promise<void> {
+    this.assertMasterAdmin(requester);
+    const course = await this.findCourseOrThrow(courseId);
+    if (course.status !== CourseStatus.DRAFT) {
+      throw new BadRequestException('Pacotes SCORM só podem ser adicionados a cursos em rascunho');
+    }
+  }
+
+  async update(
+    id: string,
+    dto: UpdateCourseDto,
+    requester: JwtPayload,
+  ): Promise<CourseResponseDto> {
     this.assertMasterAdmin(requester);
 
     const course = await this.findCourseOrThrow(id);
@@ -226,9 +330,15 @@ export class CoursesService {
       include: { _count: { select: { modules: true } }, modules: true },
     });
 
-    await this.writeAuditLog(requester.sub, 'COURSE_UPDATED', id, { title: course.title }, {
+    await this.writeAuditLog(
+      requester.sub,
+      'COURSE_UPDATED',
+      id,
+      { title: course.title },
+      {
       title: dto.title,
-    });
+      },
+    );
 
     return this.toCourseDto(updated);
   }
@@ -308,9 +418,15 @@ export class CoursesService {
       include: { _count: { select: { modules: true } }, modules: true },
     });
 
-    await this.writeAuditLog(requester.sub, 'COURSE_PUBLISHED', id, {
+    await this.writeAuditLog(
+      requester.sub,
+      'COURSE_PUBLISHED',
+      id,
+      {
       status: CourseStatus.DRAFT,
-    }, { status: CourseStatus.PUBLISHED });
+      },
+      { status: CourseStatus.PUBLISHED },
+    );
 
     this.logger.log(`Course published: "${course.title}" (${id}) by ${requester.sub}`);
     return this.toCourseDto(updated);
@@ -328,9 +444,15 @@ export class CoursesService {
       include: { _count: { select: { modules: true } }, modules: true },
     });
 
-    await this.writeAuditLog(requester.sub, 'COURSE_ARCHIVED', id, {
+    await this.writeAuditLog(
+      requester.sub,
+      'COURSE_ARCHIVED',
+      id,
+      {
       status: course.status,
-    }, { status: CourseStatus.ARCHIVED });
+      },
+      { status: CourseStatus.ARCHIVED },
+    );
 
     this.logger.log(`Course archived: "${course.title}" (${id}) by ${requester.sub}`);
     return this.toCourseDto(updated);
@@ -470,7 +592,8 @@ export class CoursesService {
     await this.findCourseOrThrow(courseId);
     const lesson = await this.findLessonOrThrow(lessonId, courseId);
 
-    const { youtubeVideoId, youtubeEmbedUrl } = dto.youtubeUrl !== undefined
+    const { youtubeVideoId, youtubeEmbedUrl } =
+      dto.youtubeUrl !== undefined
       ? this.processYouTubeUrl(dto.youtubeUrl, lesson.type as LessonType)
       : { youtubeVideoId: lesson.youtubeVideoId, youtubeEmbedUrl: lesson.youtubeEmbedUrl };
 
@@ -585,11 +708,7 @@ export class CoursesService {
     return this.findStoreAccess(courseId);
   }
 
-  async removeStoreAccess(
-    courseId: string,
-    storeId: string,
-    requester: JwtPayload,
-  ): Promise<void> {
+  async removeStoreAccess(courseId: string, storeId: string, requester: JwtPayload): Promise<void> {
     this.assertMasterAdmin(requester);
     await this.findCourseOrThrow(courseId);
 
@@ -635,6 +754,36 @@ export class CoursesService {
     });
     if (!lesson) throw new NotFoundException(`Aula '${lessonId}' não encontrada`);
     return lesson;
+  }
+
+  private async createScormPackageContents(
+    tx: Prisma.TransactionClient,
+    courseId: string,
+    moduleId: string,
+    scorm: ScormImportDetails,
+  ): Promise<void> {
+    await tx.scormPackage.create({
+      data: {
+        id: scorm.packageId,
+        courseId,
+        storageKey: scorm.storageKey,
+        manifestTitle: scorm.manifestTitle,
+        version: '1.2',
+      },
+    });
+
+    await tx.lesson.createMany({
+      data: scorm.activities.map((activity, index) => ({
+        moduleId,
+        title: activity.title,
+        type: LessonType.SCORM,
+        order: index + 1,
+        required: true,
+        scormPackageId: scorm.packageId,
+        scormIdentifier: activity.identifier,
+        scormLaunchUrl: activity.launchPath,
+      })),
+    });
   }
 
   private assertMasterAdmin(requester: JwtPayload): void {
@@ -705,10 +854,8 @@ export class CoursesService {
     const moduleCount = course._count?.modules ?? course.modules?.length ?? 0;
     const lessonCount =
       course.lessonCount ??
-      (course.modules?.reduce(
-        (sum, m) => sum + (('_count' in m ? m._count?.lessons : 0) ?? 0),
-        0,
-      ) ?? 0);
+      course.modules?.reduce((sum, m) => sum + (('_count' in m ? m._count?.lessons : 0) ?? 0), 0) ??
+      0;
 
     return {
       id: course.id,
@@ -731,9 +878,7 @@ export class CoursesService {
     };
   }
 
-  private toModuleDto(
-    module: CourseModule & { lessons: Lesson[] },
-  ): ModuleResponseDto {
+  private toModuleDto(module: CourseModule & { lessons: Lesson[] }): ModuleResponseDto {
     return {
       id: module.id,
       courseId: module.courseId,
