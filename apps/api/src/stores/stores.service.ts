@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { Store } from '@prisma/client';
-import { StoreType } from '@compliance/shared';
+import { StoreBrand, StoreType, StoreUnitType } from '@compliance/shared';
 import type { PaginatedResponse } from '@compliance/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import type { CreateStoreDto } from './dto/create-store.dto';
@@ -23,6 +23,7 @@ export class StoresService {
   async findAll(query: ListStoresQueryDto): Promise<PaginatedResponse<StoreResponseDto>> {
     const { page = 1, limit = 20, search, active } = query;
     const skip = (page - 1) * limit;
+    const normalizedDocumentSearch = search?.replace(/\D/g, '');
 
     const where: Prisma.StoreWhereInput = {
       deletedAt: null,
@@ -30,8 +31,20 @@ export class StoresService {
       ...(search && {
         OR: [
           { name: { contains: search, mode: 'insensitive' } },
+          { groupName: { contains: search, mode: 'insensitive' } },
           { code: { contains: search, mode: 'insensitive' } },
           { city: { contains: search, mode: 'insensitive' } },
+          { managerName: { contains: search, mode: 'insensitive' } },
+          { email: { contains: search, mode: 'insensitive' } },
+          { document: { contains: search, mode: 'insensitive' } },
+          ...(normalizedDocumentSearch && normalizedDocumentSearch !== search
+            ? [{
+                document: {
+                  contains: normalizedDocumentSearch,
+                  mode: 'insensitive' as const,
+                },
+              }]
+            : []),
         ],
       }),
     };
@@ -57,16 +70,31 @@ export class StoresService {
   }
 
   async create(dto: CreateStoreDto, actorUserId: string): Promise<StoreResponseDto> {
+    const document = this.normalizeCnpj(dto.document);
+    const formattedDocument = this.formatCnpj(document);
+    const code = dto.code?.trim().toUpperCase() || document;
     const existing = await this.prisma.store.findFirst({
-      where: { code: dto.code, deletedAt: null },
+      where: { OR: [{ code }, { document }, { document: formattedDocument }] },
     });
-    if (existing) throw new ConflictException(`Código de loja '${dto.code}' já está em uso`);
+    if (existing) {
+      throw new ConflictException(
+        existing.document !== null &&
+          this.normalizeCnpj(existing.document) === document
+          ? `CNPJ '${document}' já está cadastrado`
+          : `Código de loja '${code}' já está em uso`,
+      );
+    }
 
-    const store = await this.prisma.store.create({ data: dto });
+    const store = await this.prisma.store.create({
+      data: { ...dto, code, document, active: dto.active ?? true },
+    });
 
     await this.writeAuditLog(actorUserId, 'STORE_CREATED', 'Store', store.id, undefined, {
       name: store.name,
       code: store.code,
+      document: store.document,
+      unitType: store.unitType,
+      brands: store.brands,
     });
 
     this.logger.log(`Store created: ${store.code} by ${actorUserId}`);
@@ -78,18 +106,33 @@ export class StoresService {
 
     if (dto.code && dto.code !== store.code) {
       const existing = await this.prisma.store.findFirst({
-        where: { code: dto.code, id: { not: id }, deletedAt: null },
+        where: { code: dto.code, id: { not: id } },
       });
       if (existing) throw new ConflictException(`Código '${dto.code}' já está em uso por outra loja`);
     }
 
-    const updated = await this.prisma.store.update({ where: { id }, data: dto });
+    let updateData = dto;
+    if (dto.document) {
+      const document = this.normalizeCnpj(dto.document);
+      const formattedDocument = this.formatCnpj(document);
+      const existing = await this.prisma.store.findFirst({
+        where: {
+          OR: [{ document }, { document: formattedDocument }],
+          id: { not: id },
+        },
+      });
+      if (existing) throw new ConflictException(`CNPJ '${document}' já está cadastrado`);
+      updateData = { ...dto, document };
+    }
+
+    const updated = await this.prisma.store.update({ where: { id }, data: updateData });
 
     await this.writeAuditLog(actorUserId, 'STORE_UPDATED', 'Store', id, {
       name: store.name,
       code: store.code,
+      document: store.document,
       active: store.active,
-    }, dto as Record<string, unknown>);
+    }, updateData as Record<string, unknown>);
 
     return this.toDto(updated);
   }
@@ -200,8 +243,15 @@ export class StoresService {
     return {
       id: store.id,
       name: store.name,
+      groupName: store.groupName,
+      owners: store.owners,
       code: store.code,
       document: store.document,
+      unitType: store.unitType === null ? null : this.toUnitType(store.unitType),
+      brands: store.brands.map((brand) => this.toBrand(brand)),
+      address: store.address,
+      addressNumber: store.addressNumber,
+      neighborhood: store.neighborhood,
       region: store.region,
       city: store.city,
       state: store.state,
@@ -213,10 +263,44 @@ export class StoresService {
             : store.type === 'PARTS'
               ? StoreType.PARTS
               : null,
+      zipCode: store.zipCode,
+      managerName: store.managerName,
+      contactPhone: store.contactPhone,
+      email: store.email,
       active: store.active,
       createdAt: store.createdAt,
       updatedAt: store.updatedAt,
     };
+  }
+
+  private toUnitType(unitType: NonNullable<Store['unitType']>): StoreUnitType {
+    switch (unitType) {
+      case 'DEALERSHIP':
+        return StoreUnitType.DEALERSHIP;
+      case 'RESELLER':
+        return StoreUnitType.RESELLER;
+      case 'SERVICE_CENTER':
+        return StoreUnitType.SERVICE_CENTER;
+    }
+  }
+
+  private toBrand(brand: Store['brands'][number]): StoreBrand {
+    switch (brand) {
+      case 'SBM':
+        return StoreBrand.SBM;
+      case 'SHINERAY':
+        return StoreBrand.SHINERAY;
+      case 'SRM':
+        return StoreBrand.SRM;
+    }
+  }
+
+  private normalizeCnpj(value: string): string {
+    return value.replace(/\D/g, '');
+  }
+
+  private formatCnpj(value: string): string {
+    return value.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5');
   }
 
   private async writeAuditLog(

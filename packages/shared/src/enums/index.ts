@@ -1,6 +1,10 @@
 export { UserRole } from './user-role.enum';
 export { UserStatus } from './user-status.enum';
 export { StoreType } from './store-type.enum';
+export { StoreUnitType } from './store-unit-type.enum';
+export { StoreRegion } from './store-region.enum';
+export { StoreBrand } from './store-brand.enum';
+export { BrazilianState } from './brazilian-state.enum';
 export { UserPosition } from './user-position.enum';
 export { CourseStatus } from './course-status.enum';
 export { CourseAssignmentType } from './assignment-type.enum';

@@ -1,20 +1,35 @@
 'use client';
 
-import { useState } from 'react';
+import { Suspense, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { Plus } from 'lucide-react';
 import { Button } from '@compliance/ui';
 import { Table, TableBody, TableCell, TableEmpty, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { StoreStatusBadge } from '@/components/ui/status-badge';
+import { StoreFormDialog } from '@/components/stores/store-form-dialog';
 import { listStores, updateStoreStatus } from '@/lib/stores';
 import { formatDate } from '@/lib/utils';
 
 export default function StoresPage(): React.JSX.Element {
+  return (
+    <Suspense fallback={<div className="text-sm text-muted-foreground">Carregando lojas…</div>}>
+      <StoresPageContent />
+    </Suspense>
+  );
+}
+
+function StoresPageContent(): React.JSX.Element {
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [debouncedSearch, setDebouncedSearch] = useState('');
+  const dialogMode = searchParams.get('dialog');
+  const storeId = searchParams.get('storeId') ?? undefined;
+  const dialogOpen = dialogMode === 'create' || (dialogMode === 'edit' && Boolean(storeId));
 
   const { data, isLoading, isError } = useQuery({
     queryKey: ['stores', page, debouncedSearch],
@@ -36,6 +51,10 @@ export default function StoresPage(): React.JSX.Element {
     }, 300);
   }
 
+  function handleDialogOpenChange(open: boolean): void {
+    if (!open) router.replace('/admin/stores');
+  }
+
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
@@ -43,18 +62,16 @@ export default function StoresPage(): React.JSX.Element {
           <h1 className="text-2xl font-bold tracking-tight">Lojas</h1>
           <p className="text-sm text-muted-foreground">Gerencie as lojas da rede</p>
         </div>
-        <Button asChild>
-          <Link href="/admin/stores/new">
-            <Plus className="mr-2 h-4 w-4" />
-            Nova loja
-          </Link>
+        <Button onClick={() => router.push('/admin/stores?dialog=create')}>
+          <Plus className="mr-2 h-4 w-4" />
+          Nova loja
         </Button>
       </div>
 
       <div>
         <input
           type="search"
-          placeholder="Buscar por nome, código ou cidade…"
+          placeholder="Buscar por loja, grupo, CNPJ, gerente ou cidade…"
           value={search}
           onChange={(e) => handleSearch(e.target.value)}
           className="h-9 w-full max-w-sm rounded-md border border-input bg-background px-3 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -110,7 +127,7 @@ export default function StoresPage(): React.JSX.Element {
                 <TableCell>
                   <div className="flex items-center gap-1">
                     <Button variant="ghost" size="sm" asChild>
-                      <Link href={`/admin/stores/${store.id}/edit`}>Editar</Link>
+                      <Link href={`/admin/stores?dialog=edit&storeId=${encodeURIComponent(store.id)}`}>Editar</Link>
                     </Button>
                     <Button
                       variant="ghost"
@@ -143,6 +160,15 @@ export default function StoresPage(): React.JSX.Element {
           </div>
         </div>
       )}
+      <StoreFormDialog
+        open={dialogOpen}
+        storeId={dialogMode === 'edit' ? storeId : undefined}
+        onOpenChange={handleDialogOpenChange}
+        onSaved={() => {
+          void queryClient.invalidateQueries({ queryKey: ['stores'] });
+          if (storeId) void queryClient.invalidateQueries({ queryKey: ['store', storeId] });
+        }}
+      />
     </div>
   );
 }

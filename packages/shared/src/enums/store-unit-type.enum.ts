@@ -1,0 +1,5 @@
+export enum StoreUnitType {
+  DEALERSHIP = 'DEALERSHIP',
+  RESELLER = 'RESELLER',
+  SERVICE_CENTER = 'SERVICE_CENTER',
+}

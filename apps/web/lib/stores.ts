@@ -1,5 +1,10 @@
 import type { PaginatedResponse } from '@compliance/shared';
-import type { StoreType } from '@compliance/shared';
+import type {
+  StoreBrand,
+  StoreRegion,
+  StoreType,
+  StoreUnitType,
+} from '@compliance/shared';
 
 const API_BASE = `${process.env['NEXT_PUBLIC_API_URL'] ?? 'http://localhost:3001'}/api/v1`;
 
@@ -30,12 +35,23 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
 export interface StoreDto {
   id: string;
   name: string;
+  groupName: string | null;
+  owners: string | null;
   code: string;
   document: string | null;
+  unitType: StoreUnitType | null;
+  brands: StoreBrand[];
+  address: string | null;
+  addressNumber: string | null;
+  neighborhood: string | null;
   region: string | null;
   city: string | null;
   state: string | null;
   type: StoreType | null;
+  zipCode: string | null;
+  managerName: string | null;
+  contactPhone: string | null;
+  email: string | null;
   active: boolean;
   createdAt: string;
   updatedAt: string;
@@ -43,19 +59,27 @@ export interface StoreDto {
 
 export interface CreateStoreInput {
   name: string;
-  code: string;
+  groupName: string;
+  owners: string;
+  code?: string;
   type: StoreType;
+  unitType: StoreUnitType;
+  brands: StoreBrand[];
+  address: string;
+  addressNumber: string;
+  neighborhood: string;
   city: string;
   state: string;
-  document?: string | null;
-  region?: string | null;
+  document: string;
+  zipCode: string;
+  region: StoreRegion;
+  managerName: string;
+  contactPhone: string;
+  email: string;
+  active: boolean;
 }
 
-export type UpdateStoreInput = Partial<Omit<CreateStoreInput, 'type' | 'city' | 'state'>> & {
-  type?: StoreType | null;
-  city?: string | null;
-  state?: string | null;
-};
+export type UpdateStoreInput = Partial<CreateStoreInput>;
 
 export function listStores(params?: {
   page?: number;

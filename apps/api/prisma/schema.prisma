@@ -28,6 +28,18 @@ enum StoreType {
   PARTS
 }
 
+enum StoreUnitType {
+  DEALERSHIP
+  RESELLER
+  SERVICE_CENTER
+}
+
+enum StoreBrand {
+  SBM
+  SHINERAY
+  SRM
+}
+
 enum CourseStatus {
   DRAFT
   PUBLISHED
@@ -74,18 +86,29 @@ enum LegalDocumentType {
 // ─── Store ────────────────────────────────────────────────────────────────────
 
 model Store {
-  id        String     @id @default(uuid())
-  name      String
-  code      String     @unique
-  document  String?
-  region    String?
-  city      String?
-  state     String?
-  type      StoreType?
-  active    Boolean    @default(true)
-  createdAt DateTime   @default(now()) @map("created_at")
-  updatedAt DateTime   @updatedAt @map("updated_at")
-  deletedAt DateTime?  @map("deleted_at")
+  id            String         @id @default(uuid())
+  name          String
+  groupName     String?        @map("group_name")
+  owners        String?        @db.Text
+  code          String         @unique
+  document      String?
+  unitType      StoreUnitType? @map("unit_type")
+  brands        StoreBrand[]   @default([])
+  address       String?
+  addressNumber String?        @map("address_number")
+  neighborhood  String?
+  region        String?
+  city          String?
+  state         String?
+  type          StoreType?
+  zipCode       String?        @map("zip_code")
+  managerName   String?        @map("manager_name")
+  contactPhone  String?        @map("contact_phone")
+  email         String?
+  active        Boolean        @default(true)
+  createdAt     DateTime       @default(now()) @map("created_at")
+  updatedAt     DateTime       @updatedAt @map("updated_at")
+  deletedAt     DateTime?      @map("deleted_at")
 
   users              User[]
   courseStoreAccess  CourseStoreAccess[]
