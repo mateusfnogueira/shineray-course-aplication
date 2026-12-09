@@ -27,6 +27,8 @@ export interface MasterOverviewDto {
   totalStores: number;
   activeStudents: number;
   publishedCourses: number;
+  activeTrails: number;
+  libraryMaterials: number;
   totalEnrollments: number;
   completedEnrollments: number;
   inProgressEnrollments: number;
@@ -46,6 +48,14 @@ export interface StoreCompletionDto {
   completionRate: number;
 }
 
+export interface DashboardRegistrationDto {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+  createdAt: string;
+}
+
 export interface MasterDashboardDto {
   overview: MasterOverviewDto;
   completionByStore: StoreCompletionDto[];
@@ -56,13 +66,7 @@ export interface MasterDashboardDto {
     completedEnrollments: number;
     completionRate: number;
   }>;
-  recentRegistrations: Array<{
-    id: string;
-    name: string;
-    email: string;
-    role: string;
-    createdAt: string;
-  }>;
+  recentRegistrations: DashboardRegistrationDto[];
 }
 
 export interface StoreOverviewDto {
@@ -83,6 +87,7 @@ export interface StoreOverviewDto {
 
 export interface StoreDashboardDto {
   overview: StoreOverviewDto;
+  recentRegistrations: DashboardRegistrationDto[];
   courseProgress: Array<{
     courseId: string;
     courseTitle: string;

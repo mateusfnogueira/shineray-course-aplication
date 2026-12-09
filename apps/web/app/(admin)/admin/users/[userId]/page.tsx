@@ -8,6 +8,20 @@ import { StatusBadge } from '@/components/ui/status-badge';
 import { RoleBadge } from '@/components/ui/role-badge';
 import { getUser } from '@/lib/users';
 import { formatDateTime, formatDate } from '@/lib/utils';
+import { StoreType, UserPosition } from '@compliance/shared';
+
+const positionLabels: Record<string, string> = {
+  [UserPosition.SALES]: 'Vendas',
+  [UserPosition.MANAGER_ADMINISTRATOR]: 'Gerente/Administrador',
+  [UserPosition.MECHANIC]: 'Mecânico',
+  [UserPosition.OWNER]: 'Proprietário',
+};
+
+const storeTypeLabels: Record<string, string> = {
+  [StoreType.CAR]: 'Carro',
+  [StoreType.MOTORCYCLE]: 'Moto',
+  [StoreType.PARTS]: 'Peças',
+};
 
 export default function UserDetailPage(): React.JSX.Element {
   const { userId } = useParams<{ userId: string }>();
@@ -48,6 +62,9 @@ export default function UserDetailPage(): React.JSX.Element {
             <dt className="text-muted-foreground">E-mail</dt>
             <dd>{user.email}</dd>
 
+            <dt className="text-muted-foreground">CPF</dt>
+            <dd>{user.cpf ?? '—'}</dd>
+
             <dt className="text-muted-foreground">Perfil</dt>
             <dd><RoleBadge role={user.role} /></dd>
 
@@ -57,11 +74,20 @@ export default function UserDetailPage(): React.JSX.Element {
             <dt className="text-muted-foreground">Loja</dt>
             <dd>{user.storeName ?? '—'}</dd>
 
-            <dt className="text-muted-foreground">Cargo</dt>
-            <dd>{user.position ?? '—'}</dd>
+            <dt className="text-muted-foreground">Cidade / Estado</dt>
+            <dd>{[user.storeCity, user.storeState].filter(Boolean).join(' / ') || '—'}</dd>
+
+            <dt className="text-muted-foreground">Tipo de loja</dt>
+            <dd>{user.storeType ? storeTypeLabels[user.storeType] ?? user.storeType : '—'}</dd>
+
+            <dt className="text-muted-foreground">Função</dt>
+            <dd>{user.position ? positionLabels[user.position] ?? user.position : '—'}</dd>
 
             <dt className="text-muted-foreground">Telefone</dt>
             <dd>{user.phone ?? '—'}</dd>
+
+            <dt className="text-muted-foreground">Data de admissão</dt>
+            <dd>{user.admissionDate ? formatDate(user.admissionDate) : '—'}</dd>
 
             <dt className="text-muted-foreground">Primeiro acesso</dt>
             <dd>{user.firstAccessCompletedAt ? formatDate(user.firstAccessCompletedAt) : '—'}</dd>

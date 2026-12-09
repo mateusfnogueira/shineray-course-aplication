@@ -7,8 +7,8 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import type { User } from '@prisma/client';
-import { UserRole, UserStatus } from '@compliance/shared';
+import type { Store, User } from '@prisma/client';
+import { StoreType, UserRole, UserStatus } from '@compliance/shared';
 import type { JwtPayload, PaginatedResponse } from '@compliance/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthService } from '../auth/auth.service';
@@ -18,7 +18,9 @@ import type { ListUsersQueryDto } from './dto/list-users-query.dto';
 import type { UserResponseDto } from './dto/user-response.dto';
 import type { ImportResultDto, ImportRowErrorDto } from './dto/import-result.dto';
 
-type UserWithStore = User & { store?: { name: string } | null };
+type UserWithStore = User & {
+  store?: { name: string; city: string | null; state: string | null; type: Store['type'] } | null;
+};
 
 @Injectable()
 export class UsersService {
@@ -59,7 +61,7 @@ export class UsersService {
         where,
         skip,
         take: limit,
-        include: { store: { select: { name: true } } },
+        include: { store: { select: { name: true, city: true, state: true, type: true } } },
         orderBy: { name: 'asc' },
       }),
       this.prisma.user.count({ where }),
@@ -74,7 +76,7 @@ export class UsersService {
   async findOne(id: string, requester: JwtPayload): Promise<UserResponseDto> {
     const user = await this.prisma.user.findFirst({
       where: { id, deletedAt: null },
-      include: { store: { select: { name: true } } },
+      include: { store: { select: { name: true, city: true, state: true, type: true } } },
     });
 
     if (!user) throw new NotFoundException(`Usuário '${id}' não encontrado`);
@@ -103,6 +105,14 @@ export class UsersService {
         where: { id: effectiveStoreId, deletedAt: null, active: true },
       });
       if (!store) throw new NotFoundException(`Loja '${effectiveStoreId}' não encontrada ou inativa`);
+      if (
+        dto.role !== UserRole.MASTER_ADMIN &&
+        (!store.city?.trim() || !store.state || !store.type)
+      ) {
+        throw new BadRequestException(
+          'Complete cidade, estado e tipo no cadastro da loja antes de criar usuários',
+        );
+      }
     }
 
     const existing = await this.prisma.user.findFirst({
@@ -110,19 +120,38 @@ export class UsersService {
     });
     if (existing) throw new ConflictException(`E-mail '${dto.email}' já está em uso`);
 
-    const user = await this.prisma.user.create({
-      data: {
-        name: dto.name,
-        email: dto.email,
-        role: dto.role,
-        status: UserStatus.INVITED,
-        storeId: effectiveStoreId,
-        phone: dto.phone ?? null,
-        position: dto.position ?? null,
-        createdById: requester.sub,
-      },
-      include: { store: { select: { name: true } } },
-    });
+    const cpf = dto.cpf?.replace(/\D/g, '') || null;
+    if (cpf) {
+      const existingCpf = await this.prisma.user.findFirst({ where: { cpf } });
+      if (existingCpf) throw new ConflictException('CPF já está cadastrado');
+    }
+
+    let user: UserWithStore;
+    try {
+      user = await this.prisma.user.create({
+        data: {
+          name: dto.name,
+          email: dto.email,
+          cpf,
+          role: dto.role,
+          status: UserStatus.INVITED,
+          storeId: effectiveStoreId,
+          phone: dto.phone?.trim() || null,
+          position: dto.position ?? null,
+          admissionDate: dto.admissionDate ? new Date(dto.admissionDate) : null,
+          createdById: requester.sub,
+        },
+        include: { store: { select: { name: true, city: true, state: true, type: true } } },
+      });
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        throw new ConflictException('E-mail ou CPF já está em uso');
+      }
+      throw error;
+    }
 
     await this.authService.createAndSendActivationToken(user.id, user.email, user.name);
 
@@ -139,7 +168,7 @@ export class UsersService {
   async update(id: string, dto: UpdateUserDto, requester: JwtPayload): Promise<UserResponseDto> {
     const user = await this.prisma.user.findFirst({
       where: { id, deletedAt: null },
-      include: { store: { select: { name: true } } },
+      include: { store: { select: { name: true, city: true, state: true, type: true } } },
     });
 
     if (!user) throw new NotFoundException(`Usuário '${id}' não encontrado`);
@@ -155,21 +184,44 @@ export class UsersService {
       }
     }
 
+    const cpf = dto.cpf === undefined ? undefined : dto.cpf?.replace(/\D/g, '') || null;
+    if (cpf) {
+      const existingCpf = await this.prisma.user.findFirst({
+        where: { cpf, id: { not: id } },
+      });
+      if (existingCpf) throw new ConflictException('CPF já está cadastrado');
+    }
+
     const updateData: Prisma.UserUpdateInput = {
       ...(dto.name !== undefined && { name: dto.name }),
       ...(dto.phone !== undefined && { phone: dto.phone }),
       ...(dto.position !== undefined && { position: dto.position }),
+      ...(dto.cpf !== undefined && { cpf }),
+      ...(dto.admissionDate !== undefined && {
+        admissionDate: dto.admissionDate ? new Date(dto.admissionDate) : null,
+      }),
       // Role and storeId only changeable by MASTER_ADMIN
       ...(requester.role === UserRole.MASTER_ADMIN && dto.role !== undefined && { role: dto.role }),
       ...(requester.role === UserRole.MASTER_ADMIN &&
         dto.storeId !== undefined && { storeId: dto.storeId }),
     };
 
-    const updated = await this.prisma.user.update({
-      where: { id },
-      data: updateData,
-      include: { store: { select: { name: true } } },
-    });
+    let updated: UserWithStore;
+    try {
+      updated = await this.prisma.user.update({
+        where: { id },
+        data: updateData,
+        include: { store: { select: { name: true, city: true, state: true, type: true } } },
+      });
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        throw new ConflictException('CPF já está cadastrado');
+      }
+      throw error;
+    }
 
     await this.writeAuditLog(requester.sub, 'USER_UPDATED', 'User', id, {
       name: user.name,
@@ -187,7 +239,7 @@ export class UsersService {
   ): Promise<UserResponseDto> {
     const user = await this.prisma.user.findFirst({
       where: { id, deletedAt: null },
-      include: { store: { select: { name: true } } },
+      include: { store: { select: { name: true, city: true, state: true, type: true } } },
     });
 
     if (!user) throw new NotFoundException(`Usuário '${id}' não encontrado`);
@@ -201,7 +253,7 @@ export class UsersService {
     const updated = await this.prisma.user.update({
       where: { id },
       data: { status },
-      include: { store: { select: { name: true } } },
+      include: { store: { select: { name: true, city: true, state: true, type: true } } },
     });
 
     await this.writeAuditLog(
@@ -420,12 +472,24 @@ export class UsersService {
       id: user.id,
       name: user.name,
       email: user.email,
+      cpf: user.cpf,
       role: user.role as UserRole,
       status: user.status as UserStatus,
       storeId: user.storeId,
       storeName: user.store?.name ?? null,
+      storeCity: user.store?.city ?? null,
+      storeState: user.store?.state ?? null,
+      storeType:
+        user.store?.type === 'CAR'
+          ? StoreType.CAR
+          : user.store?.type === 'MOTORCYCLE'
+            ? StoreType.MOTORCYCLE
+            : user.store?.type === 'PARTS'
+              ? StoreType.PARTS
+              : null,
       phone: user.phone,
       position: user.position,
+      admissionDate: user.admissionDate,
       firstAccessCompletedAt: user.firstAccessCompletedAt,
       lastLoginAt: user.lastLoginAt,
       createdAt: user.createdAt,

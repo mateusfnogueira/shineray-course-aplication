@@ -10,6 +10,7 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '
 import { createStoreSchema } from '@compliance/validation';
 import type { CreateStoreInput } from '@compliance/validation';
 import { createStore } from '@/lib/stores';
+import { StoreType } from '@compliance/shared';
 
 export default function NewStorePage(): React.JSX.Element {
   const router = useRouter();
@@ -17,7 +18,7 @@ export default function NewStorePage(): React.JSX.Element {
 
   const form = useForm<CreateStoreInput>({
     resolver: zodResolver(createStoreSchema),
-    defaultValues: { name: '', code: '' },
+    defaultValues: { name: '', code: '', city: '', state: '' },
   });
 
   async function onSubmit(values: CreateStoreInput): Promise<void> {
@@ -56,6 +57,26 @@ export default function NewStorePage(): React.JSX.Element {
                 </FormItem>
               )} />
 
+              <FormField control={form.control} name="type" render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Tipo de loja</FormLabel>
+                  <FormControl>
+                    <select
+                      className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      value={field.value ?? ''}
+                      onChange={field.onChange}
+                      aria-label="Tipo de loja"
+                    >
+                      <option value="">Selecione o tipo de loja</option>
+                      <option value={StoreType.CAR}>Carro</option>
+                      <option value={StoreType.MOTORCYCLE}>Moto</option>
+                      <option value={StoreType.PARTS}>Peças</option>
+                    </select>
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )} />
+
               <FormField control={form.control} name="code" render={({ field }) => (
                 <FormItem>
                   <FormLabel>Código único</FormLabel>
@@ -73,7 +94,7 @@ export default function NewStorePage(): React.JSX.Element {
               <div className="grid grid-cols-2 gap-4">
                 <FormField control={form.control} name="city" render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Cidade <span className="text-muted-foreground">(opcional)</span></FormLabel>
+                      <FormLabel>Cidade</FormLabel>
                     <FormControl><Input placeholder="São Paulo" {...field} value={field.value ?? ''} /></FormControl>
                     <FormMessage />
                   </FormItem>

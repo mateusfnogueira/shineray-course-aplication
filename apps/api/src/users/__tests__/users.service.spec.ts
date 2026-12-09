@@ -37,12 +37,14 @@ const makeStudent = (storeId = 'store-a-id'): Record<string, unknown> => ({
   id: 'student-id',
   name: 'Aluno Teste',
   email: 'aluno@store.com',
+  cpf: null,
   role: 'STUDENT',
   status: 'ACTIVE',
   storeId,
-  store: { name: 'Loja A' },
+  store: { name: 'Loja A', city: 'São Paulo', state: 'SP', type: 'CAR' },
   phone: null,
   position: null,
+  admissionDate: null,
   firstAccessCompletedAt: null,
   lastLoginAt: null,
   createdAt: new Date(),
@@ -158,7 +160,13 @@ describe('UsersService', () => {
 
   describe('create — RBAC rules', () => {
     beforeEach(() => {
-      mockPrisma.store.findFirst.mockResolvedValue({ id: 'store-a-id', name: 'Loja A' });
+      mockPrisma.store.findFirst.mockResolvedValue({
+        id: 'store-a-id',
+        name: 'Loja A',
+        city: 'São Paulo',
+        state: 'SP',
+        type: 'CAR',
+      });
       mockPrisma.user.findFirst.mockResolvedValue(null); // email is unique
     });
 

@@ -16,6 +16,15 @@ async function loginViaApi(email: string, password: string): Promise<string> {
 }
 
 test.describe('Authentication', () => {
+  test('removes credentials from the login URL and uses POST fallback', async ({ page }) => {
+    await page.goto(
+      `${BASE}/login?email=leaked%40example.test&password=not-a-secret&from=%2Fadmin`,
+    );
+
+    await expect(page).toHaveURL(`${BASE}/login?from=%2Fadmin`);
+    await expect(page.locator('form')).toHaveAttribute('method', 'post');
+  });
+
   test('login page renders correctly', async ({ page }) => {
     await page.goto(`${BASE}/login`);
     await expect(page.getByRole('heading', { name: /Compliance Training/i })).toBeVisible();

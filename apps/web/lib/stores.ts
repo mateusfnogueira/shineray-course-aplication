@@ -1,4 +1,5 @@
 import type { PaginatedResponse } from '@compliance/shared';
+import type { StoreType } from '@compliance/shared';
 
 const API_BASE = `${process.env['NEXT_PUBLIC_API_URL'] ?? 'http://localhost:3001'}/api/v1`;
 
@@ -34,6 +35,7 @@ export interface StoreDto {
   region: string | null;
   city: string | null;
   state: string | null;
+  type: StoreType | null;
   active: boolean;
   createdAt: string;
   updatedAt: string;
@@ -42,11 +44,18 @@ export interface StoreDto {
 export interface CreateStoreInput {
   name: string;
   code: string;
+  type: StoreType;
+  city: string;
+  state: string;
   document?: string | null;
   region?: string | null;
+}
+
+export type UpdateStoreInput = Partial<Omit<CreateStoreInput, 'type' | 'city' | 'state'>> & {
+  type?: StoreType | null;
   city?: string | null;
   state?: string | null;
-}
+};
 
 export function listStores(params?: {
   page?: number;
@@ -70,7 +79,7 @@ export function createStore(data: CreateStoreInput): Promise<StoreDto> {
   return apiFetch<StoreDto>('/stores', { method: 'POST', body: JSON.stringify(data) });
 }
 
-export function updateStore(id: string, data: Partial<CreateStoreInput>): Promise<StoreDto> {
+export function updateStore(id: string, data: UpdateStoreInput): Promise<StoreDto> {
   return apiFetch<StoreDto>(`/stores/${id}`, { method: 'PATCH', body: JSON.stringify(data) });
 }
 

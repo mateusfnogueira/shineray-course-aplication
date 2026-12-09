@@ -1,8 +1,8 @@
 ---
-mode: 'agent'
+name: create-feature
 description: 'Estruturar uma nova feature do início ao fim no MareApp'
+disable-model-invocation: true
 ---
-
 Estruturar uma nova feature do início ao fim no MareApp.
 
 ## Passos

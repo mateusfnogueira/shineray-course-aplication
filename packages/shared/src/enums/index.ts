@@ -1,5 +1,7 @@
 export { UserRole } from './user-role.enum';
 export { UserStatus } from './user-status.enum';
+export { StoreType } from './store-type.enum';
+export { UserPosition } from './user-position.enum';
 export { CourseStatus } from './course-status.enum';
 export { CourseAssignmentType } from './assignment-type.enum';
 export { EnrollmentStatus } from './enrollment-status.enum';

@@ -1,8 +1,8 @@
 ---
-mode: 'edit'
+name: trim
 description: 'Revisar e limpar o arquivo atual por qualidade e simplicidade'
+disable-model-invocation: true
 ---
-
 Revisar e limpar o arquivo atual ou seleção por qualidade e simplicidade.
 
 ## Passos

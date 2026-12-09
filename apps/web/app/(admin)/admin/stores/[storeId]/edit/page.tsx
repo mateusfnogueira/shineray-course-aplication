@@ -11,6 +11,7 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '
 import { updateStoreSchema } from '@compliance/validation';
 import type { UpdateStoreInput } from '@compliance/validation';
 import { getStore, updateStore } from '@/lib/stores';
+import { StoreType } from '@compliance/shared';
 
 export default function EditStorePage(): React.JSX.Element {
   const { storeId } = useParams<{ storeId: string }>();
@@ -27,6 +28,7 @@ export default function EditStorePage(): React.JSX.Element {
     values: {
       name: store?.name ?? '',
       code: store?.code ?? '',
+      type: store?.type ?? null,
       document: store?.document ?? null,
       region: store?.region ?? null,
       city: store?.city ?? null,
@@ -66,6 +68,26 @@ export default function EditStorePage(): React.JSX.Element {
 
               <FormField control={form.control} name="name" render={({ field }) => (
                 <FormItem><FormLabel>Nome</FormLabel><FormControl><Input {...field} /></FormControl><FormMessage /></FormItem>
+              )} />
+
+              <FormField control={form.control} name="type" render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Tipo de loja</FormLabel>
+                  <FormControl>
+                    <select
+                      className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      value={field.value ?? ''}
+                      onChange={(event) => field.onChange(event.target.value || null)}
+                      aria-label="Tipo de loja"
+                    >
+                      <option value="">Selecione o tipo de loja</option>
+                      <option value={StoreType.CAR}>Carro</option>
+                      <option value={StoreType.MOTORCYCLE}>Moto</option>
+                      <option value={StoreType.PARTS}>Peças</option>
+                    </select>
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
               )} />
 
               <FormField control={form.control} name="code" render={({ field }) => (

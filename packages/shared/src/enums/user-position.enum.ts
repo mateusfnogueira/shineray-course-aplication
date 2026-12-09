@@ -1,0 +1,6 @@
+export enum UserPosition {
+  SALES = 'SALES',
+  MANAGER_ADMINISTRATOR = 'MANAGER_ADMINISTRATOR',
+  MECHANIC = 'MECHANIC',
+  OWNER = 'OWNER',
+}

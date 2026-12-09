@@ -4,6 +4,8 @@ export class MasterOverviewDto {
   @ApiProperty() totalStores: number;
   @ApiProperty() activeStudents: number;
   @ApiProperty() publishedCourses: number;
+  @ApiProperty() activeTrails: number;
+  @ApiProperty() libraryMaterials: number;
   @ApiProperty() totalEnrollments: number;
   @ApiProperty() completedEnrollments: number;
   @ApiProperty() inProgressEnrollments: number;
@@ -76,4 +78,5 @@ export class StoreCourseProgressDto {
 export class StoreDashboardDto {
   @ApiProperty({ type: StoreOverviewDto }) overview: StoreOverviewDto;
   @ApiProperty({ type: [StoreCourseProgressDto] }) courseProgress: StoreCourseProgressDto[];
+  @ApiProperty({ type: [RecentUserDto] }) recentRegistrations: RecentUserDto[];
 }

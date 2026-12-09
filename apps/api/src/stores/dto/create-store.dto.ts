@@ -6,8 +6,10 @@ import {
   MaxLength,
   Matches,
   Length,
+  IsEnum,
 } from 'class-validator';
 import { Transform } from 'class-transformer';
+import { StoreType } from '@compliance/shared';
 
 export class CreateStoreDto {
   @ApiProperty({ example: 'Loja Centro São Paulo' })
@@ -15,6 +17,10 @@ export class CreateStoreDto {
   @MinLength(2)
   @MaxLength(100)
   name: string;
+
+  @ApiProperty({ enum: StoreType })
+  @IsEnum(StoreType)
+  type: StoreType;
 
   @ApiProperty({ example: 'SP-001', description: 'Código único, maiúsculas, números, hífens e underscores' })
   @IsString()
@@ -38,16 +44,20 @@ export class CreateStoreDto {
   @MaxLength(50)
   region?: string;
 
-  @ApiPropertyOptional({ example: 'São Paulo' })
-  @IsOptional()
+  @ApiProperty({ example: 'São Paulo' })
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
   @IsString()
+  @MinLength(2)
   @MaxLength(50)
-  city?: string;
+  city: string;
 
-  @ApiPropertyOptional({ example: 'SP' })
-  @IsOptional()
+  @ApiProperty({ example: 'SP' })
   @IsString()
   @Length(2, 2, { message: 'Estado deve ter exatamente 2 caracteres' })
-  @Transform(({ value }: { value: string }) => value.toUpperCase())
-  state?: string;
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim().toUpperCase() : value,
+  )
+  state: string;
 }

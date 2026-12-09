@@ -1,8 +1,8 @@
 ---
-mode: 'agent'
+name: review-staged
 description: 'Revisar todas as mudanças staged antes de commitar'
+disable-model-invocation: true
 ---
-
 Revisar todas as mudanças staged antes de commitar.
 
 ## Passos

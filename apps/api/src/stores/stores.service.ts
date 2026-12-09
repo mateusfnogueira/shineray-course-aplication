@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { Store } from '@prisma/client';
+import { StoreType } from '@compliance/shared';
 import type { PaginatedResponse } from '@compliance/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import type { CreateStoreDto } from './dto/create-store.dto';
@@ -204,6 +205,14 @@ export class StoresService {
       region: store.region,
       city: store.city,
       state: store.state,
+      type:
+        store.type === 'CAR'
+          ? StoreType.CAR
+          : store.type === 'MOTORCYCLE'
+            ? StoreType.MOTORCYCLE
+            : store.type === 'PARTS'
+              ? StoreType.PARTS
+              : null,
       active: store.active,
       createdAt: store.createdAt,
       updatedAt: store.updatedAt,

@@ -1,8 +1,8 @@
 ---
-mode: 'ask'
+name: investigate-batch
 description: 'Investigar múltiplos problemas relacionados de uma vez'
+disable-model-invocation: true
 ---
-
 Investigar múltiplos problemas relacionados de uma vez.
 
 ## Uso

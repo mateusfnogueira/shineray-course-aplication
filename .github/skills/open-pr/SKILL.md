@@ -1,8 +1,8 @@
 ---
-mode: 'agent'
+name: open-pr
 description: 'Preparar e abrir um pull request para a branch atual'
+disable-model-invocation: true
 ---
-
 Preparar e abrir um pull request para a branch atual.
 
 ## Passos

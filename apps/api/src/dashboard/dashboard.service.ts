@@ -1,9 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import type {
-  MasterDashboardDto,
-  StoreDashboardDto,
-} from './dto/dashboard.dto';
+import type { MasterDashboardDto, StoreDashboardDto } from './dto/dashboard.dto';
 
 @Injectable()
 export class DashboardService {
@@ -16,6 +13,8 @@ export class DashboardService {
       totalStores,
       activeStudents,
       publishedCourses,
+      activeTrails,
+      libraryMaterials,
       totalEnrollments,
       completedEnrollments,
       inProgressEnrollments,
@@ -26,6 +25,8 @@ export class DashboardService {
       this.prisma.store.count({ where: { deletedAt: null, active: true } }),
       this.prisma.user.count({ where: { role: 'STUDENT', status: 'ACTIVE', deletedAt: null } }),
       this.prisma.course.count({ where: { status: 'PUBLISHED', deletedAt: null } }),
+      this.prisma.trail.count({ where: { active: true, deletedAt: null } }),
+      this.prisma.lessonMaterial.count(),
       this.prisma.enrollment.count(),
       this.prisma.enrollment.count({ where: { status: 'COMPLETED' } }),
       this.prisma.enrollment.count({ where: { status: 'IN_PROGRESS' } }),
@@ -35,7 +36,11 @@ export class DashboardService {
           status: { in: ['NOT_STARTED', 'IN_PROGRESS'] },
           course: {
             storeAccess: {
-              some: { assignmentType: 'REQUIRED', active: true, availableUntil: { lt: new Date() } },
+              some: {
+                assignmentType: 'REQUIRED',
+                active: true,
+                availableUntil: { lt: new Date() },
+              },
             },
           },
         },
@@ -49,7 +54,8 @@ export class DashboardService {
     const completionRate =
       totalEnrollments > 0 ? Math.round((completedEnrollments / totalEnrollments) * 100) : 0;
 
-    const avgScore = avgScoreResult._avg.score != null ? Math.round(Number(avgScoreResult._avg.score)) : null;
+    const avgScore =
+      avgScoreResult._avg.score != null ? Math.round(Number(avgScoreResult._avg.score)) : null;
 
     // Per-store completion (top 15 stores)
     const stores = await this.prisma.store.findMany({
@@ -62,9 +68,13 @@ export class DashboardService {
     const completionByStore = await Promise.all(
       stores.map(async (store) => {
         const [students, total, completed] = await this.prisma.$transaction([
-          this.prisma.user.count({ where: { storeId: store.id, role: 'STUDENT', deletedAt: null } }),
+          this.prisma.user.count({
+            where: { storeId: store.id, role: 'STUDENT', deletedAt: null },
+          }),
           this.prisma.enrollment.count({ where: { user: { storeId: store.id } } }),
-          this.prisma.enrollment.count({ where: { user: { storeId: store.id }, status: 'COMPLETED' } }),
+          this.prisma.enrollment.count({
+            where: { user: { storeId: store.id }, status: 'COMPLETED' },
+          }),
         ]);
         return {
           storeId: store.id,
@@ -115,6 +125,8 @@ export class DashboardService {
         totalStores,
         activeStudents,
         publishedCourses,
+        activeTrails,
+        libraryMaterials,
         totalEnrollments,
         completedEnrollments,
         inProgressEnrollments,
@@ -124,7 +136,9 @@ export class DashboardService {
         avgQuizScore: avgScore,
       },
       completionByStore: completionByStore.sort((a, b) => b.completionRate - a.completionRate),
-      completionByCourse: completionByCourse.sort((a, b) => b.totalEnrollments - a.totalEnrollments),
+      completionByCourse: completionByCourse.sort(
+        (a, b) => b.totalEnrollments - a.totalEnrollments,
+      ),
       recentRegistrations,
     };
   }
@@ -141,15 +155,22 @@ export class DashboardService {
       failedAttempts,
       avgScoreResult,
       studentsWithPending,
+      recentRegistrations,
     ] = await this.prisma.$transaction([
       this.prisma.user.count({ where: { storeId, role: 'STUDENT', deletedAt: null } }),
-      this.prisma.user.count({ where: { storeId, role: 'STUDENT', status: 'ACTIVE', deletedAt: null } }),
+      this.prisma.user.count({
+        where: { storeId, role: 'STUDENT', status: 'ACTIVE', deletedAt: null },
+      }),
       this.prisma.enrollment.count({ where: { user: { storeId } } }),
       this.prisma.enrollment.count({ where: { user: { storeId }, status: 'COMPLETED' } }),
       this.prisma.enrollment.count({ where: { user: { storeId }, status: 'IN_PROGRESS' } }),
       this.prisma.enrollment.count({ where: { user: { storeId }, status: 'NOT_STARTED' } }),
-      this.prisma.quizAttempt.count({ where: { status: 'PASSED', enrollment: { user: { storeId } } } }),
-      this.prisma.quizAttempt.count({ where: { status: 'FAILED', enrollment: { user: { storeId } } } }),
+      this.prisma.quizAttempt.count({
+        where: { status: 'PASSED', enrollment: { user: { storeId } } },
+      }),
+      this.prisma.quizAttempt.count({
+        where: { status: 'FAILED', enrollment: { user: { storeId } } },
+      }),
       this.prisma.quizAttempt.aggregate({
         _avg: { score: true },
         where: { submittedAt: { not: null }, enrollment: { user: { storeId } } },
@@ -163,10 +184,18 @@ export class DashboardService {
           enrollments: {
             some: {
               status: { in: ['NOT_STARTED', 'IN_PROGRESS'] },
-              course: { storeAccess: { some: { storeId, assignmentType: 'REQUIRED', active: true } } },
+              course: {
+                storeAccess: { some: { storeId, assignmentType: 'REQUIRED', active: true } },
+              },
             },
           },
         },
+      }),
+      this.prisma.user.findMany({
+        where: { storeId, deletedAt: null },
+        select: { id: true, name: true, email: true, role: true, createdAt: true },
+        orderBy: { createdAt: 'desc' },
+        take: 8,
       }),
     ]);
 
@@ -186,9 +215,15 @@ export class DashboardService {
     const courseProgress = await Promise.all(
       storeAccesses.map(async (access) => {
         const [completed, inProgress, notStarted] = await this.prisma.$transaction([
-          this.prisma.enrollment.count({ where: { courseId: access.courseId, user: { storeId }, status: 'COMPLETED' } }),
-          this.prisma.enrollment.count({ where: { courseId: access.courseId, user: { storeId }, status: 'IN_PROGRESS' } }),
-          this.prisma.enrollment.count({ where: { courseId: access.courseId, user: { storeId }, status: 'NOT_STARTED' } }),
+          this.prisma.enrollment.count({
+            where: { courseId: access.courseId, user: { storeId }, status: 'COMPLETED' },
+          }),
+          this.prisma.enrollment.count({
+            where: { courseId: access.courseId, user: { storeId }, status: 'IN_PROGRESS' },
+          }),
+          this.prisma.enrollment.count({
+            where: { courseId: access.courseId, user: { storeId }, status: 'NOT_STARTED' },
+          }),
         ]);
         const total = completed + inProgress + notStarted;
         return {
@@ -221,6 +256,7 @@ export class DashboardService {
         studentsWithPendingRequired: studentsWithPending,
       },
       courseProgress: courseProgress.sort((a, b) => b.totalStudents - a.totalStudents),
+      recentRegistrations,
     };
   }
 }

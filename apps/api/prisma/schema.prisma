@@ -22,6 +22,12 @@ enum UserStatus {
   BLOCKED
 }
 
+enum StoreType {
+  CAR
+  MOTORCYCLE
+  PARTS
+}
+
 enum CourseStatus {
   DRAFT
   PUBLISHED
@@ -68,17 +74,18 @@ enum LegalDocumentType {
 // ─── Store ────────────────────────────────────────────────────────────────────
 
 model Store {
-  id        String    @id @default(uuid())
+  id        String     @id @default(uuid())
   name      String
-  code      String    @unique
+  code      String     @unique
   document  String?
   region    String?
   city      String?
   state     String?
-  active    Boolean   @default(true)
-  createdAt DateTime  @default(now()) @map("created_at")
-  updatedAt DateTime  @updatedAt @map("updated_at")
-  deletedAt DateTime? @map("deleted_at")
+  type      StoreType?
+  active    Boolean    @default(true)
+  createdAt DateTime   @default(now()) @map("created_at")
+  updatedAt DateTime   @updatedAt @map("updated_at")
+  deletedAt DateTime?  @map("deleted_at")
 
   users              User[]
   courseStoreAccess  CourseStoreAccess[]
@@ -95,12 +102,14 @@ model User {
   id                     String     @id @default(uuid())
   name                   String
   email                  String     @unique
+  cpf                    String?    @unique
   passwordHash           String?    @map("password_hash")
   role                   UserRole
   status                 UserStatus @default(INVITED)
   storeId                String?    @map("store_id")
   phone                  String?
   position               String?
+  admissionDate          DateTime?  @map("admission_date") @db.Date
   firstAccessCompletedAt DateTime?  @map("first_access_completed_at")
   lastLoginAt            DateTime?  @map("last_login_at")
   loginFailedAttempts    Int        @default(0) @map("login_failed_attempts")

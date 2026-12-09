@@ -39,6 +39,23 @@ async function verifyAccessToken(token: string): Promise<JwtPayload | null> {
 export async function middleware(request: NextRequest): Promise<NextResponse> {
   const { pathname } = request.nextUrl;
 
+  if (pathname === '/login') {
+    const loginUrl = request.nextUrl.clone();
+    const sensitiveParams = ['email', 'username', 'user', 'password', 'token', 'access_token', 'refresh_token'];
+    let hasSensitiveParams = false;
+
+    for (const param of sensitiveParams) {
+      if (loginUrl.searchParams.has(param)) {
+        loginUrl.searchParams.delete(param);
+        hasSensitiveParams = true;
+      }
+    }
+
+    if (hasSensitiveParams) {
+      return NextResponse.redirect(loginUrl);
+    }
+  }
+
   if (isPublicPath(pathname)) {
     return NextResponse.next();
   }

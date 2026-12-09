@@ -1,8 +1,8 @@
 ---
-mode: 'ask'
+name: investigate
 description: 'Investigar um bug ou comportamento inesperado no MareApp'
+disable-model-invocation: true
 ---
-
 Investigar um bug ou comportamento inesperado no MareApp.
 
 ## Passos

@@ -7,6 +7,7 @@ import { Button, Card, CardContent, CardHeader, CardTitle } from '@compliance/ui
 import { StoreStatusBadge } from '@/components/ui/status-badge';
 import { getStore, getStoreMetrics } from '@/lib/stores';
 import { formatDate } from '@/lib/utils';
+import { StoreType } from '@compliance/shared';
 
 export default function StoreDetailPage(): React.JSX.Element {
   const { storeId } = useParams<{ storeId: string }>();
@@ -68,6 +69,16 @@ export default function StoreDetailPage(): React.JSX.Element {
             <dd><StoreStatusBadge active={store.active} /></dd>
             <dt className="text-muted-foreground">Cidade / Estado</dt>
             <dd>{[store.city, store.state].filter(Boolean).join(' / ') || '—'}</dd>
+            <dt className="text-muted-foreground">Tipo de loja</dt>
+            <dd>
+              {store.type === StoreType.CAR
+                ? 'Carro'
+                : store.type === StoreType.MOTORCYCLE
+                  ? 'Moto'
+                  : store.type === StoreType.PARTS
+                    ? 'Peças'
+                    : '—'}
+            </dd>
             <dt className="text-muted-foreground">Região</dt>
             <dd>{store.region ?? '—'}</dd>
             <dt className="text-muted-foreground">CNPJ</dt>

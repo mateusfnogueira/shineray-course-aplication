@@ -1,5 +1,15 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsEnum, IsOptional, IsString, IsUUID, MaxLength, MinLength } from 'class-validator';
+import {
+  IsDateString,
+  IsEnum,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Matches,
+  MaxLength,
+  MinLength,
+} from 'class-validator';
+import { Transform } from 'class-transformer';
 import { UserRole } from '@compliance/shared';
 
 export class UpdateUserDto {
@@ -20,6 +30,15 @@ export class UpdateUserDto {
   @IsUUID('4')
   storeId?: string | null;
 
+  @ApiPropertyOptional({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.replace(/\D/g, '') : value,
+  )
+  @Matches(/^\d{11}$/)
+  cpf?: string | null;
+
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
@@ -31,4 +50,9 @@ export class UpdateUserDto {
   @IsString()
   @MaxLength(100)
   position?: string | null;
+
+  @ApiPropertyOptional({ nullable: true, example: '2026-01-15' })
+  @IsOptional()
+  @IsDateString({ strict: true })
+  admissionDate?: string | null;
 }

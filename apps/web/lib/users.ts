@@ -1,5 +1,5 @@
 import type { PaginatedResponse } from '@compliance/shared';
-import { type UserRole, type UserStatus } from '@compliance/shared';
+import { type StoreType, type UserRole, type UserStatus } from '@compliance/shared';
 
 const API_BASE = `${process.env['NEXT_PUBLIC_API_URL'] ?? 'http://localhost:3001'}/api/v1`;
 
@@ -31,12 +31,17 @@ export interface UserDto {
   id: string;
   name: string;
   email: string;
+  cpf: string | null;
   role: UserRole;
   status: UserStatus;
   storeId: string | null;
   storeName: string | null;
+  storeCity: string | null;
+  storeState: string | null;
+  storeType: StoreType | null;
   phone: string | null;
   position: string | null;
+  admissionDate: string | null;
   firstAccessCompletedAt: string | null;
   lastLoginAt: string | null;
   createdAt: string;
@@ -48,8 +53,10 @@ export interface CreateUserInput {
   email: string;
   role: UserRole;
   storeId?: string | null;
+  cpf?: string | null;
   phone?: string | null;
   position?: string | null;
+  admissionDate?: string | null;
 }
 
 export interface ImportResultDto {

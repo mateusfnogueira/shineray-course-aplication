@@ -11,6 +11,14 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '
 import { updateUserSchema } from '@compliance/validation';
 import type { UpdateUserInput } from '@compliance/validation';
 import { getUser, updateUser } from '@/lib/users';
+import { UserPosition } from '@compliance/shared';
+
+const positionLabels: Record<UserPosition, string> = {
+  [UserPosition.SALES]: 'Vendas',
+  [UserPosition.MANAGER_ADMINISTRATOR]: 'Gerente/Administrador',
+  [UserPosition.MECHANIC]: 'Mecânico',
+  [UserPosition.OWNER]: 'Proprietário',
+};
 
 export default function EditUserPage(): React.JSX.Element {
   const { userId } = useParams<{ userId: string }>();
@@ -26,8 +34,10 @@ export default function EditUserPage(): React.JSX.Element {
     resolver: zodResolver(updateUserSchema),
     values: {
       name: user?.name ?? '',
+      cpf: user?.cpf ?? null,
       phone: user?.phone ?? null,
       position: user?.position ?? null,
+      admissionDate: user?.admissionDate?.slice(0, 10) ?? null,
     },
   });
 
@@ -79,15 +89,51 @@ export default function EditUserPage(): React.JSX.Element {
                 )}
               />
 
+              <FormField
+                control={form.control}
+                name="cpf"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>CPF</FormLabel>
+                    <FormControl>
+                      <Input
+                        inputMode="numeric"
+                        autoComplete="off"
+                        maxLength={11}
+                        value={field.value ?? ''}
+                        onChange={(event) => {
+                          const cpf = event.target.value.replace(/\D/g, '').slice(0, 11);
+                          field.onChange(cpf || null);
+                        }}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
               <div className="grid grid-cols-2 gap-4">
                 <FormField
                   control={form.control}
                   name="position"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Cargo</FormLabel>
+                      <FormLabel>Função</FormLabel>
                       <FormControl>
-                        <Input {...field} value={field.value ?? ''} onChange={(e) => field.onChange(e.target.value || null)} />
+                        <select
+                          className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          value={field.value ?? ''}
+                          onChange={(event) => field.onChange(event.target.value || null)}
+                          aria-label="Função do usuário"
+                        >
+                          <option value="">Selecione uma função</option>
+                          {field.value && !Object.values(UserPosition).some((position) => position === field.value) && (
+                            <option value={field.value}>{field.value}</option>
+                          )}
+                          {Object.values(UserPosition).map((position) => (
+                            <option key={position} value={position}>{positionLabels[position]}</option>
+                          ))}
+                        </select>
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -107,6 +153,24 @@ export default function EditUserPage(): React.JSX.Element {
                   )}
                 />
               </div>
+
+              <FormField
+                control={form.control}
+                name="admissionDate"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Data de admissão</FormLabel>
+                    <FormControl>
+                      <Input
+                        type="date"
+                        value={field.value ?? ''}
+                        onChange={(event) => field.onChange(event.target.value || null)}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
 
               <div className="flex justify-end gap-2 pt-2">
                 <Button variant="outline" asChild>
