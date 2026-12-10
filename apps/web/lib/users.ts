@@ -1,5 +1,10 @@
 import type { PaginatedResponse } from '@compliance/shared';
-import { type StoreType, type UserRole, type UserStatus } from '@compliance/shared';
+import {
+  type StoreType,
+  type UserPosition,
+  type UserRole,
+  type UserStatus,
+} from '@compliance/shared';
 
 const API_BASE = `${process.env['NEXT_PUBLIC_API_URL'] ?? 'http://localhost:3001'}/api/v1`;
 
@@ -72,6 +77,7 @@ export function listUsers(params?: {
   search?: string;
   status?: UserStatus;
   role?: UserRole;
+  position?: UserPosition;
   storeId?: string;
 }): Promise<PaginatedResponse<UserDto>> {
   const query = new URLSearchParams();
@@ -80,6 +86,7 @@ export function listUsers(params?: {
   if (params?.search) query.set('search', params.search);
   if (params?.status) query.set('status', params.status);
   if (params?.role) query.set('role', params.role);
+  if (params?.position) query.set('position', params.position);
   if (params?.storeId) query.set('storeId', params.storeId);
   return apiFetch<PaginatedResponse<UserDto>>(`/users?${query.toString()}`);
 }

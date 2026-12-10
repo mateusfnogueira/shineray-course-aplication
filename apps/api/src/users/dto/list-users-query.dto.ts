@@ -1,7 +1,7 @@
 import { IsOptional, IsString, IsEnum, IsUUID, IsInt, Min, Max } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { UserRole, UserStatus } from '@compliance/shared';
+import { UserPosition, UserRole, UserStatus } from '@compliance/shared';
 
 export class ListUsersQueryDto {
   @ApiPropertyOptional({ default: 1 })
@@ -33,6 +33,11 @@ export class ListUsersQueryDto {
   @IsOptional()
   @IsEnum(UserRole)
   role?: UserRole;
+
+  @ApiPropertyOptional({ enum: UserPosition })
+  @IsOptional()
+  @IsEnum(UserPosition)
+  position?: UserPosition;
 
   @ApiPropertyOptional({ description: 'Filtrar por loja (somente MASTER_ADMIN)' })
   @IsOptional()

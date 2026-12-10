@@ -35,7 +35,7 @@ export class UsersService {
     requester: JwtPayload,
     query: ListUsersQueryDto,
   ): Promise<PaginatedResponse<UserResponseDto>> {
-    const { page = 1, limit = 20, search, status, role } = query;
+    const { page = 1, limit = 20, search, status, role, position } = query;
     const skip = (page - 1) * limit;
 
     const where: Prisma.UserWhereInput = {
@@ -48,6 +48,7 @@ export class UsersService {
           : {}),
       ...(status && { status }),
       ...(role && { role }),
+      ...(position && { position }),
       ...(search && {
         OR: [
           { name: { contains: search, mode: 'insensitive' } },

@@ -1,14 +1,15 @@
 'use client';
 
 import { useParams } from 'next/navigation';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
+import { RefreshCw } from 'lucide-react';
 import { Button, Card, CardContent, CardHeader, CardTitle } from '@compliance/ui';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { RoleBadge } from '@/components/ui/role-badge';
-import { getUser } from '@/lib/users';
+import { getUser, resendInvite, updateUserStatus } from '@/lib/users';
 import { formatDateTime, formatDate } from '@/lib/utils';
-import { StoreType, UserPosition } from '@compliance/shared';
+import { StoreType, UserPosition, UserStatus } from '@compliance/shared';
 
 const positionLabels: Record<string, string> = {
   [UserPosition.SALES]: 'Vendas',
@@ -25,10 +26,21 @@ const storeTypeLabels: Record<string, string> = {
 
 export default function UserDetailPage(): React.JSX.Element {
   const { userId } = useParams<{ userId: string }>();
+  const queryClient = useQueryClient();
 
   const { data: user, isLoading, isError } = useQuery({
     queryKey: ['user', userId],
     queryFn: () => getUser(userId),
+  });
+
+  const resendMutation = useMutation({
+    mutationFn: resendInvite,
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['user', userId] }),
+  });
+
+  const statusMutation = useMutation({
+    mutationFn: (status: UserStatus) => updateUserStatus(userId, status),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['user', userId] }),
   });
 
   if (isLoading) {
@@ -50,6 +62,34 @@ export default function UserDetailPage(): React.JSX.Element {
           <Button asChild>
             <Link href={`/admin/users/${userId}/edit`}>Editar</Link>
           </Button>
+          {user.status === UserStatus.INVITED && (
+            <Button
+              variant="outline"
+              onClick={() => resendMutation.mutate(user.id)}
+              disabled={resendMutation.isPending}
+            >
+              <RefreshCw className="mr-2 h-4 w-4" />
+              Reenviar convite
+            </Button>
+          )}
+          {user.status === UserStatus.ACTIVE && (
+            <Button
+              variant="destructive"
+              onClick={() => statusMutation.mutate(UserStatus.INACTIVE)}
+              disabled={statusMutation.isPending}
+            >
+              Inativar
+            </Button>
+          )}
+          {user.status === UserStatus.INACTIVE && (
+            <Button
+              variant="outline"
+              onClick={() => statusMutation.mutate(UserStatus.ACTIVE)}
+              disabled={statusMutation.isPending}
+            >
+              Ativar
+            </Button>
+          )}
         </div>
       </div>
 
